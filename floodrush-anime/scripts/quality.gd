@@ -2,6 +2,8 @@ extends Node
 ## Graphics presets plus a governor that keeps the frame rate up. Gameplay is identical at every level.
 ## "Auto" picks a level from the graphics chip, then follows what the phone really does: too slow lowers the resolution and, if that is not enough, the level;
 ## steady full speed tries the next level when the next ride is built, and goes straight back if the phone cannot hold it.
+## Clear spare time per picture (measured in the menu too) allows that step after a few seconds. Heat and memory running out lower the level as well.
+## A level the player picked is left alone: the game only says so when it is too much (`strain`, `suits`).
 const NAMES := ["Low", "Medium", "High", "Ultra"]
 const PIX := [.72e6, 1.05e6, 1.9e6, 3.7e6] ## pixels of the 3D picture each level starts with; the interface is always drawn at full size
 const FULL := [.77, .92, 1., 1.] ## never more than this share of the screen
@@ -19,9 +21,26 @@ var good := 0
 var rose := false
 var rest := 4. ## seconds to ignore after a start or a change, while things load
 const STEADY := 25 ## seconds of full speed before a higher level is tried
+const EASY := 6 ## seconds that are enough when a picture takes less than SPARE
+const SPARE := [8., 4., 11., 0.] ## ms per level, of the 16.7 there are at 60 a second. Measured without a graphics card, a level up costs 1.7, 4.3 and 1.25 times as much
+const COOL := 45. ## seconds a phone has to stay cool before the level heat took away comes back
 const AGAIN := 10 ## rides before a level that was too much is tried once more
 var steady := 0
 var trial := 0 ## seconds left in which a level just raised has to prove itself
+var easy := 0
+var work := 0. ## ms the graphics chip or the game needed for a picture, the longer of the two; 0 where it cannot be measured
+var rate_now := 0. ## pictures in the last second
+var strain := 0 ## seconds a level picked by hand has been too slow
+var before_heat := -1 ## the level to go back to once the phone has cooled down
+var heat := 0 ## Android's own scale: 0 none, 1 light, 2 moderate, 3 severe, up to 6
+var cool := 0.
+var heat_wait := 0.
+var tight := 0 ## checks in a row with hardly any memory left
+var look := 0.
+var power: Object ## Android's PowerManager
+var tasks: Object ## Android's ActivityManager
+var room_info: Object
+var fake := {} ## tests: heat, free, work
 var force := false ## tests: run the governor off the phone too
 var world: WorldGen
 var sky: SkyLight
@@ -29,6 +48,14 @@ var sized := Vector2i.ZERO
 
 func _ready() -> void:
 	process_mode = PROCESS_MODE_ALWAYS
+	if OS.has_feature("android") and Engine.has_singleton("AndroidRuntime"):
+		var app: Object = Engine.get_singleton("AndroidRuntime").getApplicationContext()
+		if app:
+			tasks = app.getSystemService("activity")
+			if tasks:
+				room_info = JavaClassWrapper.wrap("android.app.ActivityManager$MemoryInfo").call("ActivityManager$MemoryInfo")
+			if JavaClassWrapper.wrap("android.os.Build$VERSION").SDK_INT >= 29:
+				power = app.getSystemService("power")
 	pick(int(Save.d.quality))
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--q="):
@@ -41,15 +68,27 @@ func pick(q: int) -> void:
 	auto = q < 0
 	level = clampi(q, 0, 3)
 	steady = 0
+	easy = 0
 	trial = 0
+	strain = 0
+	before_heat = -1
 	if auto:
 		level = detect() if int(Save.d.learned) < 0 else mini(int(Save.d.learned), most())
 
 func _old() -> bool:
 	return RenderingServer.get_current_rendering_method() == "gl_compatibility"
 
+## memory in MB: all of it, what is free, and whether the system itself says that it runs short. The engine knows none of this on Android (-1).
+func memory() -> Array:
+	if room_info:
+		tasks.getMemoryInfo(room_info)
+		var c: Object = room_info.getClass()
+		return [int(c.getField("totalMem").getLong(room_info)) / 1048576, int(c.getField("availMem").getLong(room_info)) / 1048576, bool(c.getField("lowMemory").getBoolean(room_info))]
+	var m := OS.get_memory_info()
+	return [maxi(int(m.get("physical", 0)), 0) / 1048576, maxi(int(m.get("available", 0)), 0) / 1048576, false]
+
 func _ram() -> int:
-	return OS.get_memory_info().get("physical", 0) / 1048576
+	return memory()[0]
 
 ## the highest level Auto may ever try here: speed can be measured, running out of memory cannot
 func most() -> int:
@@ -57,12 +96,24 @@ func most() -> int:
 		return 3
 	return 1 if _old() else mini(room(_ram()), 1 if OS.has_feature("32") else 3)
 
+## phones report less than what the box says: 8 GB are 6900 to 7500 here, 6 GB about 5500
 static func room(ram: int) -> int:
-	return 3 if ram <= 0 or ram >= 7000 else (2 if ram >= 5200 else (1 if ram >= 3300 else 0))
+	return 3 if ram <= 0 or ram >= 6600 else (2 if ram >= 5000 else (1 if ram >= 3300 else 0))
 
 ## between two rides: the moment to try more, because the world is built anew anyway
 func calm() -> void:
-	if world == null or not auto or steady < STEADY or level >= most():
+	if world == null or not auto or heat >= 2:
+		return
+	if before_heat > level:
+		if cool >= COOL:
+			level = mini(before_heat, most())
+			before_heat = -1
+			apply(world, sky)
+			trial = 40
+			rest = 4.
+		return
+	before_heat = -1
+	if (steady < STEADY and easy < EASY) or level >= most():
 		return
 	if int(Save.d.cap) >= 0 and level + 1 >= int(Save.d.cap) and int(Save.d.runs) < int(Save.d.cap_run) + AGAIN:
 		return
@@ -78,8 +129,42 @@ func _lower() -> void:
 	Save.d.learned = level
 	Save.save()
 	trial = 0
+	before_heat = -1
 	apply(world, sky)
 	rest = 2.
+
+## the highest level this phone is likely to hold, from its chip, its memory and what Auto measured
+func suits() -> int:
+	var q := detect() if int(Save.d.learned) < 0 else int(Save.d.learned)
+	return mini(maxi(q, detect()) if int(Save.d.cap) < 0 else q, most())
+
+## a level picked by hand that is too much: guessed when it is picked, measured while riding
+func too_much() -> bool:
+	return not auto and (strain >= 8 or (level > suits() and (force or OS.has_feature("mobile"))))
+
+## every few seconds. Heat is for a while only, so nothing is remembered; too little memory is remembered like a level that was too slow.
+func _phone(dt: float) -> void:
+	heat = int(fake.get("heat", power.getCurrentThermalStatus() if power else 0))
+	cool = cool + dt if heat < 2 else 0.
+	heat_wait = maxf(heat_wait - dt, 0.)
+	if auto and heat >= 3 and heat_wait <= 0.:
+		heat_wait = 25.
+		if level > 0:
+			if before_heat < 0:
+				before_heat = level
+			level -= 1
+			trial = 0
+			apply(world, sky)
+			rest = 2.
+		else:
+			top = floor3d
+			_scale(floor3d)
+	var m := memory()
+	var left := float(fake.get("free", float(m[1]) / m[0] if m[0] > 0 and m[1] > 0 else 1.))
+	tight = tight + 1 if left < .06 or m[2] else 0
+	if auto and tight >= 3 and level > 0:
+		tight = 0
+		_lower()
 
 func detect() -> int:
 	if not OS.has_feature("mobile"):
@@ -125,6 +210,8 @@ func apply(W: WorldGen, A: SkyLight) -> void:
 	sky = A
 	var v := get_viewport()
 	steady = 0
+	easy = 0
+	RenderingServer.viewport_set_measure_render_time(v.get_viewport_rid(), auto and (force or OS.has_feature("mobile")))
 	particles = [.4, .75, 1., 1.3][level]
 	_start(get_window().size)
 	v.msaa_3d = Viewport.MSAA_2X if level < 2 else Viewport.MSAA_4X
@@ -169,8 +256,17 @@ func _process(_dt: float) -> void:
 	if rest > 0.:
 		rest -= minf(dt, .1)
 		return
+	look += dt
+	if look >= 5.:
+		_phone(look)
+		look = 0.
 	acc += dt
 	frames += 1
+	if auto:
+		var v := get_viewport().get_viewport_rid()
+		var gpu := RenderingServer.viewport_get_measured_render_time_gpu(v)
+		var cpu := RenderingServer.viewport_get_measured_render_time_cpu(v) + RenderingServer.get_frame_setup_time_cpu() + Performance.get_monitor(Performance.TIME_PROCESS) * 1000.
+		work = lerpf(work, maxf(gpu, cpu), .1) if gpu > .01 else 0.
 	if acc >= 1.:
 		judge(frames / acc)
 		acc = 0.
@@ -178,6 +274,10 @@ func _process(_dt: float) -> void:
 
 ## once a second: `f` frames were drawn
 func judge(f: float) -> void:
+	rate_now = f
+	if not auto:
+		strain = clampi(strain + (1 if f < 48. else -1), 0, 20)
+		return
 	if f < 54.:
 		low += 1
 		good = 0
@@ -188,8 +288,11 @@ func judge(f: float) -> void:
 	# full speed at the full picture of this level: there may be room for more
 	if f <= 57. or scale3d < start3d - .005:
 		steady = 0
+		easy = 0
 	else:
 		steady += 1
+		var w: float = fake.get("work", work)
+		easy = easy + 1 if w > 0. and w < SPARE[level] else 0
 		if trial == 0 and auto and level > int(Save.d.learned) and steady >= 10:
 			Save.d.learned = level # held: the next start begins here
 			Save.save()
@@ -205,7 +308,7 @@ func judge(f: float) -> void:
 			_scale(maxf(floor3d, scale3d * clampf(sqrt(f / 60.), .78, .95)))
 		elif auto and level > 0:
 			_lower()
-	elif good >= 10 and scale3d < top - .005:
+	elif good >= 10 and scale3d < top - .005 and heat < 2:
 		_scale(minf(top, scale3d + .04))
 		rose = true
 		good = 0

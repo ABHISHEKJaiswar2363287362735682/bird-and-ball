@@ -145,7 +145,14 @@ All twelve places have the full treatment: `scripts/scenery.gd` builds the trees
 - Android 7 or newer with OpenGL ES 3.0. Phones with Vulkan use it; all others fall back to OpenGL by themselves and always start on the Low level.
 - The APK runs on 32-bit and 64-bit ARM phones. The store bundle also covers 64-bit Intel devices (some Chromebooks); the store sends each device only its own part.
 - Any screen shape. Up to 9:16 the picture keeps its width. On tablets, unfolded phones and wide windows it keeps its height, menus stay a column in the middle, and a finger moves as far as on a phone.
-- Four graphics levels. Auto starts from the graphics chip and memory (`Perf.rate`), then follows the measured frame rate: too slow lowers the resolution, then the level; 25 seconds of steady full speed tries the next level when the next ride is built, and goes straight back if the phone cannot hold it (tried again ten rides later). Memory sets the highest level Auto may try (`Perf.room`). After unfolding, the resolution is worked out again.
+- Four graphics levels, Auto by default; nobody has to choose. Auto (`scripts/quality.gd`):
+  - starts from the graphics chip and memory (`Perf.rate`); the seconds in the menu are a first look at the real speed;
+  - too slow lowers the resolution, then the level. Six seconds with enough time to spare in each picture (`SPARE`, measured per level), or 25 seconds of steady full speed, try the next level when a ride begins, never in the middle of one. If the phone cannot hold it, it goes straight back and waits ten rides;
+  - heat: from Android's "severe" on (Android 10 and newer) one level down every 25 seconds. The level returns at the start of a ride after 45 cool seconds, and nothing is remembered;
+  - memory: less than 6% free three times in a row lowers the level. Memory also sets the highest level Auto may try (`Perf.room`);
+  - what it learned is saved and used at the next start. Choosing Auto again starts afresh.
+- A level picked by hand is never changed, not even its resolution. If it is likely to be too much, or was too slow for 8 seconds, Settings and the end of a ride say so and offer Auto.
+- After unfolding, the resolution is worked out again.
 - Ultra: full resolution up to 1440p-class screens, longer water reflections, farther and softer shadows, detailed models further away, more plants.
 - On Low, distant buildings are part of their section's own mesh (`WorldGen._soften`): about a quarter fewer draw calls in the city.
 - Without Vulkan there are no sun shadows, glow or fine scenery lines on any level.

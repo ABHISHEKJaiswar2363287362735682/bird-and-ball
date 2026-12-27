@@ -227,6 +227,8 @@ func zone_at(s: float) -> int:
 func start() -> void:
 	if st == DEAD or P.s > P.start_s + 40.:
 		new_world()
+	else:
+		Perf.calm() # the seconds in the menu were a first look at what this phone can do
 	st = RUN
 	P.run = true
 	P.vs = 11.

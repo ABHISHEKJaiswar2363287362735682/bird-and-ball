@@ -1222,9 +1222,79 @@ func speed() -> void:
 	Perf.auto = false
 	Perf.level = 2
 	Perf.apply(G.W, G.A)
+	var hand: float = Perf.scale3d
 	for i in 40:
 		Perf.judge(30.)
-	ok(Perf.level == 2 and Perf.scale3d >= .36, "a level the player chose stays")
+	Perf.fake = {heat = 4, free = .02}
+	for i in 5:
+		Perf._phone(30.)
+	Perf.calm()
+	ok(Perf.level == 2 and Perf.scale3d == hand, "a level the player chose stays, resolution too, slow or hot")
+	ok(Perf.too_much() and Perf.strain >= 8, "but the game says that it is too much")
+	G.U.settings()
+	var back: Array = G.U.find_children("*", "Button", true, false).filter(func(b: Button) -> bool: return b.text == "Back to Auto" and not b.is_queued_for_deletion())
+	ok(back.size() == 1, "with one way back to Auto (%d)" % back.size())
+	for i in 30:
+		Perf.judge(60.)
+	ok(Perf.strain == 0, "and stops saying so when it runs well")
+	Perf.strain = 9
+	back[0].pressed.emit()
+	ok(Perf.auto and int(Save.d.quality) == -1 and not Perf.too_much(), "the button returns to Auto")
+	G.U.menu_open()
+	# heat: down a step at a time, no climbing, back once cool, nothing remembered
+	Perf.auto = true
+	Perf.level = 3
+	Save.d.learned = 3
+	Save.d.cap = -1
+	Perf.apply(G.W, G.A)
+	Perf.fake = {heat = 1, free = .4}
+	Perf._phone(5.)
+	ok(Perf.level == 3, "a warm phone keeps its level")
+	Perf.fake.heat = 3
+	Perf._phone(5.)
+	Perf._phone(5.)
+	ok(Perf.level == 2, "a hot phone goes down one level, not more at once")
+	Perf._phone(25.)
+	ok(Perf.level == 1 and int(Save.d.learned) == 3 and int(Save.d.cap) == -1, "still hot: one more; the usual level stays remembered")
+	for i in 40:
+		Perf.judge(60.)
+	Perf.calm()
+	ok(Perf.level == 1, "no climbing while hot")
+	Perf.fake.heat = 0
+	Perf._phone(5.)
+	Perf.calm()
+	ok(Perf.level == 1, "just cooled down: wait")
+	for i in 10:
+		Perf._phone(5.)
+	ok(Perf.level == 1, "not in the middle of a ride")
+	Perf.calm()
+	ok(Perf.level == 3 and Perf.before_heat == -1, "cool again: the next ride has its level back")
+	# memory
+	Perf.fake.free = .03
+	Perf._phone(5.)
+	ok(Perf.level == 3, "one low reading of memory is no reason")
+	for i in 2:
+		Perf._phone(5.)
+	ok(Perf.level == 2 and int(Save.d.learned) == 2, "memory stays short: a lighter level, remembered")
+	# plenty of time to spare: the menu is enough to start the first ride a level up
+	Perf.fake = {work = 3.5}
+	Perf.level = 1
+	Save.d.learned = -1
+	Save.d.cap = -1
+	Perf.apply(G.W, G.A)
+	for i in Perf.EASY:
+		Perf.judge(60.)
+	G.st = G.MENU
+	G.start()
+	ok(Perf.level == 2, "a few easy seconds in the menu: the first ride starts higher")
+	Perf.fake = {work = 6.}
+	Perf.level = 1
+	Perf.apply(G.W, G.A)
+	for i in Perf.EASY + 4:
+		Perf.judge(60.)
+	Perf.calm()
+	ok(Perf.level == 1, "little time to spare: no quick step")
+	Perf.fake = {}
 	# climbing: only after steady full speed, only between rides, straight back when it is too much, and not again at once
 	if Perf.most() < 3:
 		ok(true, "this machine has too little memory to climb to the top")
@@ -1258,6 +1328,9 @@ func speed() -> void:
 	ok(Perf.level == 3 and G.W.rich and G.W.lod == 2, "and stays")
 	Perf.pick(-1)
 	ok(Perf.level == 3, "remembered at the next start")
+	var mb: Array = Perf.memory()
+	ok(mb[0] > 500 and mb[1] > 0 and mb[1] <= mb[0], "memory is read: %d of %d MB free" % [mb[1], mb[0]])
+	ok(Perf.room(6900) == 3 and Perf.room(5400) == 2, "what 8 GB and 6 GB phones really report")
 	ok(Perf.room(2800) == 0 and Perf.room(4000) == 1 and Perf.room(5600) == 2 and Perf.room(7400) == 3, "memory sets the limit")
 	Save.d = before
 	Save.save()

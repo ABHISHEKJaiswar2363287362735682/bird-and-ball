@@ -520,6 +520,23 @@ func _choice(v: BoxContainer, t: String, opts: Array, cur: int, cb: Callable) ->
 		r.add_child(wide(b))
 	v.add_child(r)
 
+## a word of warning and the way back, only when the level the player picked is more than the phone can hold
+func _too_much(v: BoxContainer) -> bool:
+	if not Perf.too_much():
+		return false
+	var n: String = Perf.NAMES[Perf.level]
+	_para(v, "%s runs slowly on this phone (%d fps)." % [n, roundi(Perf.rate_now)] if Perf.strain >= 8 else "%s may stutter or warm up this phone. %s suits it better." % [n, Perf.NAMES[Perf.suits()]], 34, Color(.78, .10, .08))
+	v.add_child(btn("Back to Auto", func() -> void:
+		Save.d.quality = -1
+		Perf.pick(-1)
+		Perf.apply(G.W, G.A)
+		Save.save()
+		if G.st == G.DEAD:
+			G.to_menu()
+		else:
+			settings(), 2, 100))
+	return true
+
 func settings() -> void:
 	if menu:
 		menu.visible = false
@@ -535,7 +552,9 @@ func settings() -> void:
 			Save.d.cap = -1
 		Perf.pick(i - 1)
 		Perf.apply(G.W, G.A))
-	v.add_child(label("Auto chose %s for this phone" % Perf.NAMES[Perf.level] if Perf.auto else "Auto picks what suits this phone", 30, Color(NAVY, .72), false, HORIZONTAL_ALIGNMENT_RIGHT))
+	if not _too_much(v):
+		var now := "" if Perf.rate_now < 1. else ", %d fps" % roundi(Perf.rate_now)
+		v.add_child(label("Auto chose %s for this phone%s" % [Perf.NAMES[Perf.level], now] if Perf.auto else "Auto picks what suits this phone", 30, Color(NAVY, .72), false, HORIZONTAL_ALIGNMENT_RIGHT))
 	for q in [["Buttons", "buttons"], ["Camera shake", "shake"], ["Vibration", "haptic"], ["High refresh", "fast"]]:
 		_choice(v, q[0], ["Off", "On"], int(Save.d[q[1]]), func(i: int) -> void:
 			Save.d[q[1]] = i == 1
@@ -1069,6 +1088,8 @@ func over_open(why: String, best: bool) -> void:
 					Sfx.play("goal", -2.)
 				if G.st == G.DEAD:
 					over_open(why, best)), 2, 120))
+	if Perf.strain >= 8:
+		_too_much(v)
 	v.add_child(gap(4))
 	v.add_child(btn("RIDE AGAIN", G.start, 1, 170))
 	v.add_child(btn("Main menu", G.to_menu, 2))
