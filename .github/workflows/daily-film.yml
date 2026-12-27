@@ -3,9 +3,8 @@ name: Daily gameplay film
 # Every day: films one new raw ride of floodrush-anime and posts it to YouTube through Composio.
 # Needs the repository secret COMPOSIO_API_KEY. To stop it: Actions > Daily gameplay film > ... > Disable workflow.
 on:
-  # off until the private test video has been approved
-  # schedule:
-  #   - cron: '23 8 * * *' # 13:53 in India, just after YouTube's daily limit starts anew
+  schedule:
+    - cron: '23 6 * * *' # 11:53 in India. Filming takes about two hours; YouTube's daily limit starts anew at 13:30 in India
   workflow_dispatch:
     inputs:
       post:
@@ -35,6 +34,7 @@ jobs:
     timeout-minutes: 330
     env:
       GH_TOKEN: ${{ github.token }}
+      PRIVACY: ${{ inputs.privacy || 'public' }}
       POST: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.post) }}
     steps:
       - uses: actions/checkout@v4
@@ -47,7 +47,7 @@ jobs:
           D=$(( ( $(date -u +%s) - $(date -u -d 2026-12-27 +%s) ) / 86400 ))
           echo "day=$D" >> "$GITHUB_OUTPUT"
           gh release view daily-film -R "$GITHUB_REPOSITORY" --json body -q .body > log.txt 2>/dev/null || true
-          if [ "$POST" = true ] && grep -q "^Day $D:" log.txt; then echo "Day $D is posted already"; echo "skip=true" >> "$GITHUB_OUTPUT"; fi
+          if [ "$POST" = true ] && [ "$PRIVACY" = public ] && grep -q "^Day $D:" log.txt; then echo "Day $D is posted already"; echo "skip=true" >> "$GITHUB_OUTPUT"; fi
 
       - name: Tools
         if: steps.day.outputs.skip != 'true'
@@ -79,13 +79,14 @@ jobs:
         env:
           COMPOSIO_API_KEY: ${{ secrets.COMPOSIO_API_KEY }}
           YOUTUBE_ACCOUNT: youtube_belash-esox # Parallel Verse Anime
-          PRIVACY: ${{ inputs.privacy }}
         run: |
           set -o pipefail
           R="-R $GITHUB_REPOSITORY"
           gh release view daily-film $R >/dev/null 2>&1 || gh release create daily-film $R --prerelease --target "$GITHUB_SHA" -t "Daily gameplay film" -n "Films posted by the daily workflow."
           gh release upload daily-film $R --clobber "$RUNNER_TEMP/film/video.mp4"
           python3 -u floodrush-anime/tools/film/post.py "$RUNNER_TEMP/film/info.json" "https://github.com/$GITHUB_REPOSITORY/releases/download/daily-film/video.mp4" | tee post.txt
-          { gh release view daily-film $R --json body -q .body; echo "Day ${{ steps.day.outputs.day }}: $(grep ^POSTED post.txt)"; } > notes.txt
-          gh release edit daily-film $R -F notes.txt
           grep ^POSTED post.txt >> "$GITHUB_STEP_SUMMARY"
+          if [ "$PRIVACY" = public ]; then
+            { gh release view daily-film $R --json body -q .body; echo "Day ${{ steps.day.outputs.day }}: $(grep ^POSTED post.txt)"; } > notes.txt
+            gh release edit daily-film $R -F notes.txt
+          fi

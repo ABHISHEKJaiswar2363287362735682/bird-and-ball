@@ -10,7 +10,7 @@ Needs godot, ffmpeg, xvfb-run and a Vulkan driver (lavapipe is enough)."""
 import argparse, concurrent.futures as cf, datetime, json, os, re, shutil, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 GAME = os.path.dirname(os.path.dirname(HERE))
-FPS, LAP = 30, 45  # LAP: frames each piece starts early, so spray and foam are there at the seam
+W, H, FPS, LAP = 1080, 1920, 60, 90  # LAP: frames each piece starts early, so spray and foam are there at the seam
 RIDERS = ["the otter", "the frog", "the red panda", "the seal", "the raccoon", "Kai", "Suzu"]
 ENV = dict(os.environ, LP_NUM_THREADS="1", GALLIVM_PERF="no_aos_sampling,no_lod_ellipse")
 
@@ -31,8 +31,9 @@ def copy(dst):
     shutil.copy(os.path.join(HERE, "part.gd"), p("scripts/part.gd"))
     patch(p("project.godot"), ("[autoload]\n", '[autoload]\n\nPart="*res://scripts/part.gd"\n'))
     s = open(p("project.godot")).read()
-    s = re.sub(r"window_width_override=\d+", "window_width_override=720", s)
-    s = re.sub(r"window_height_override=\d+", "window_height_override=1280", s)
+    s = re.sub(r"window_width_override=\d+", "window_width_override=%d" % W, s)
+    s = re.sub(r"window_height_override=\d+", "window_height_override=%d" % H, s)
+    s += "\n[editor]\n\nmovie_writer/video_quality=0.95\n"
     open(p("project.godot"), "w").write(s)
     # the wall clock differs from run to run, the frame counter does not
     for f in ("audio_manager", "game_ui", "world_gen", "ads"):
@@ -51,7 +52,7 @@ def steps(t):
     return re.findall(r"^t s=.*$", t, re.M)
 
 def scout(c, seed):
-    r = subprocess.run(["godot", "--headless", "--fixed-fps", str(FPS), "--path", c.dir, "--quit-after", str(c.frames), "--"] + args(c, seed), capture_output=True, text=True, timeout=600)
+    r = subprocess.run(["godot", "--headless", "--fixed-fps", str(FPS), "--path", c.dir, "--quit-after", str(c.frames), "--"] + args(c, seed), capture_output=True, text=True, timeout=1200)
     t = r.stdout
     bad = bool(re.search(r"^(CRASH|DEAD)", t, re.M)) or "SCRIPT ERROR" in t + r.stderr or len(steps(t)) < c.seconds - 4
     evs = set(re.findall(r"^t s=.* (\w+):\d+$", t, re.M))
@@ -60,8 +61,8 @@ def scout(c, seed):
 
 def shoot(c, seed, k, a, b):
     f = os.path.join(c.out, "part%d.avi" % k)
-    cmd = ["xvfb-run", "-a", "-s", "-screen 0 1280x1400x24", "godot", "--path", c.dir, "--rendering-method", "mobile", "--resolution", "720x1280", "--write-movie", f, "--fixed-fps", str(FPS), "--quit-after", str(b), "--"]
-    r = subprocess.run(cmd + args(c, seed) + ["--from=%d" % max(0, a - LAP)], capture_output=True, text=True, env=ENV, timeout=10000)
+    cmd = ["xvfb-run", "-a", "-s", "-screen 0 1280x2000x24", "godot", "--path", c.dir, "--rendering-method", "mobile", "--resolution", "%dx%d" % (W, H), "--write-movie", f, "--fixed-fps", str(FPS), "--quit-after", str(b), "--"]
+    r = subprocess.run(cmd + args(c, seed) + ["--from=%d" % max(0, a - LAP)], capture_output=True, text=True, env=ENV, timeout=18000)
     open(f + ".log", "w").write(r.stdout + r.stderr)
     return f, steps(r.stdout), r.stdout
 
@@ -105,8 +106,8 @@ def main():
     vid = os.path.join(c.out, "video.mp4")
     inp = sum((["-i", p[0]] for p in P), [])
     flt = "".join("[%d:v]trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS[v%d];" % (k, cut[k], cut[k + 1], k) for k in range(c.parts))
-    flt += "".join("[v%d]" % k for k in range(c.parts)) + "concat=n=%d:v=1,format=yuv420p[v]" % c.parts
-    subprocess.run(["ffmpeg", "-v", "error", "-y"] + inp + ["-filter_complex", flt, "-map", "[v]", "-map", "%d:a" % (c.parts - 1), "-r", str(FPS), "-c:v", "libx264", "-preset", "medium", "-crf", "24", "-c:a", "aac", "-b:a", "192k", "-t", str(c.seconds), "-movflags", "+faststart", vid], check=True)
+    flt += "".join("[v%d]" % k for k in range(c.parts)) + "concat=n=%d:v=1,scale=in_color_matrix=bt601:in_range=pc:out_color_matrix=bt709:out_range=tv:flags=lanczos+accurate_rnd,format=yuv420p[v]" % c.parts
+    subprocess.run(["ffmpeg", "-v", "error", "-y"] + inp + ["-filter_complex", flt, "-map", "[v]", "-map", "%d:a" % (c.parts - 1), "-r", str(FPS), "-c:v", "libx264", "-preset", "slow", "-crf", "17", "-maxrate", "30M", "-bufsize", "60M", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-c:a", "aac", "-b:a", "320k", "-t", str(c.seconds), "-movflags", "+faststart", vid], check=True)
     check(c, vid, cut)
     place = names[c.zone].title()
     who = RIDERS[c.rider]
@@ -122,7 +123,7 @@ def main():
 def check(c, vid, cut):
     j = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", vid], capture_output=True, text=True, check=True).stdout)
     v = [s for s in j["streams"] if s["codec_type"] == "video"][0]
-    if (v["width"], v["height"]) != (720, 1280) or abs(float(j["format"]["duration"]) - c.seconds) > .5 or int(v["nb_frames"]) != c.frames:
+    if (v["width"], v["height"]) != (W, H) or abs(float(j["format"]["duration"]) - c.seconds) > .5 or int(v["nb_frames"]) != c.frames:
         die("wrong size or length: %sx%s, %s s, %s frames" % (v["width"], v["height"], j["format"]["duration"], v["nb_frames"]))
     t = subprocess.run(["ffmpeg", "-i", vid, "-vf", "blackdetect=d=0.3:pix_th=0.06,freezedetect=n=0.0005:d=1", "-af", "volumedetect", "-f", "null", "-"], capture_output=True, text=True).stderr
     m = re.search(r"mean_volume: (-?[\d.]+)", t)
