@@ -17,7 +17,7 @@ Made by reading the project, running it and looking at pictures from real rides.
 | Sound | Own set of effects, music and one ambience per place, no licensed third-party music |
 | Saving | On the device only (`save_system.gd`) |
 | Ads and consent | Own plugin `addons/frost_ads` with Google's ads and consent SDKs; test units unless the owner enters IDs in `release.cfg` |
-| Android | API 24 to 36, portrait; permissions: internet, network state, vibrate |
+| Android | API 24 to 36, portrait; permissions: internet, network state, vibrate, plus the ones Google's ads SDK adds (advertising ID, wake lock, foreground service) |
 
 ## Problems found
 
