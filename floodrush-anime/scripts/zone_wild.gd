@@ -252,6 +252,7 @@ static func log_over(c: WorldGen.Ctx, s: float, x: float) -> void:
 	if is_nan(spot.x):
 		return
 	# fallen trunk spanning the channel: duck below it
+	c.apart()
 	var g := c.o
 	var P := []
 	for i in 9:
@@ -259,7 +260,7 @@ static func log_over(c: WorldGen.Ctx, s: float, x: float) -> void:
 	g.tube("planks", P, .36, 10, Color(.62, .52, .42))
 	for i in 4:
 		g.tube("planks", [P[1 + i * 2], P[1 + i * 2] + Vector3(sin(i * 2.) * .5, .8 + .2 * i, cos(i * 3.) * .5)], .07, 5, Color(.5, .42, .35))
-	c.solid(s - .35, s + .35, x - 5.6, x + 5.6, 1.95, 1.95, WorldGen.LOWBAR, 1.08)
+	c.loose(c.solid(s - .35, s + .35, x - 5.6, x + 5.6, 1.95, 1.95, WorldGen.LOWBAR, 1.08))
 
 ## a trunk lying in the water: hop it, or steer for the open end
 static func low_log(c: WorldGen.Ctx, s: float, x: float, half: float) -> bool:
@@ -556,10 +557,11 @@ static func canal(c: WorldGen.Ctx) -> void:
 				Zones.ducks(c, s - 4., -m * 4.8, 5)
 			1:
 				# low steam pipe
+				c.apart()
 				c.o.tube("rustp", [c.at(s, -hw - .4, 1.6).origin, c.at(s, hw + .4, 1.6).origin], .4, 12, Color(.8, .8, .8))
 				for e in [-3., 0., 3.]:
 					c.o.lathe("rust", c.at(s, e, 1.6) * Transform3D(Basis(Vector3.BACK, PI * .5), Vector3.ZERO), [Vector2(.4, -.1), Vector2(.54, -.1), Vector2(.54, .1), Vector2(.4, .1)], 12, K)
-				c.solid(s - .4, s + .4, -hw, hw, 2., 2., WorldGen.LOWBAR, 1.08)
+				c.loose(c.solid(s - .4, s + .4, -hw, hw, 2., 2., WorldGen.LOWBAR, 1.08))
 				Zones.ducks(c, s - 4., 0., 4)
 			2:
 				# sunken barge: ride up the bow plate

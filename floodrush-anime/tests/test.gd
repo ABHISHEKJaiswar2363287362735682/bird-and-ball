@@ -35,6 +35,8 @@ func _ready() -> void:
 		await wild()
 	elif a.part == "speed":
 		await speed()
+	elif a.part == "cam":
+		await cam(int(a.get("zone", "0")), int(a.get("seed", "1")), int(a.get("char", "5")))
 	elif a.part == "seat":
 		await seat(String(a.get("only", "fire")), float(a.get("tap", "0")))
 	elif a.part == "screens":
@@ -1646,3 +1648,119 @@ func screens() -> void:
 	var pbr := (load("res://shaders/pbr.gdshader") as Shader).code
 	ok("OLD_GL" in pbr and "LNG(texture(tc" in pbr, "shaders are built for both renderers")
 	ok(Mats.m.plaster.get_shader_parameter("grey") == 1. and Mats.m.signs.get_shader_parameter("grey") != 1., "single-channel pictures are marked")
+
+## A wild rider who boosts all the time and hops at every doorway: never through a wall, never lost from sight, never a wall right in front of the lens.
+## Rays go through every drawn triangle of the scenery, so this also finds what the collision boxes do not know about.
+func cam(z: int, sd: int, who: int) -> void:
+	var before := Save.d.duplicate(true)
+	Save.d.seen = true
+	Save.d.char = who
+	var G: Node3D = load("res://scenes/main.tscn").instantiate()
+	add_child(G)
+	await wait(.2)
+	var Q := CamProbe.new()
+	add_child(Q)
+	Q.setup(G)
+	G.W.planner.force_zone = z
+	seed(sd)
+	G.new_world()
+	G.start()
+	G.P.god = true
+	G.P.bot = true
+	if "--pic" in " ".join(OS.get_cmdline_user_args()):
+		_eyes(false)
+	var f := 0
+	var near := []
+	var lost := []
+	var walls := []
+	var shut := []
+	var enter := 0
+	var kind := ""
+	var till := 60. * 75.
+	for q in OS.get_cmdline_user_args():
+		if q.begins_with("--see="):
+			for w in q.substr(6).split(","):
+				look_at_s.append(float(w))
+		if q.begins_with("--till="):
+			till = 60. * float(q.substr(7))
+	while f < till:
+		await get_tree().process_frame
+		f += 1
+		if f < 100 or not G.P.alive:
+			continue
+		var P: PlayerTube = G.P
+		P.boost = 1.
+		if sd % 2:
+			P.want_boost = true
+		var q: WorldGen.Sec = G.W.sec_at(P.s)
+		if q.kind != kind:
+			kind = q.kind
+			enter += 1 if q.ceil < 90. else 0
+		# a hop at the worst moment: just before going indoors
+		for d in [5., 12.]:
+			if G.W.sec_at(P.s + d).ceil < 90. and q.ceil > 90. and not P.air and (sd + enter) % 3 != 0:
+				P.hop_t = .1
+		var far: float = [16., 24., 34.][enter % 3]
+		if not P.air and q.ceil > 90. and W_near(G.W, P.s, far) and (sd + enter) % 3 == 0: # thrown up as by the steepest ramp
+			P.vy = 11.
+			P.air = true
+			P.air_t = 0.
+			P.h += .3
+		if P.safe <= 0. or P.vs > 6.:
+			var c := Q.crossed()
+			if c != "" and not P.ride:
+				walls.append("%d %s h%.1f" % [P.s, c, P.h - G.W.T.y(P.s)])
+				await _snap(Q, "wall", c, G)
+		for w in look_at_s:
+			if P.s >= w:
+				look_at_s.erase(w)
+				await _snap(Q, "at%d" % w, q.kind, G)
+				break
+		if f % 6 or G.C.behind > 0. or P.ride:
+			continue
+		var r := Q.look()
+		if r.near > .5:
+			near.append("%d %s %.2f %s" % [P.s, q.kind, r.near, r.what])
+			await _snap(Q, "near", r.what, G)
+		if not r.rider:
+			lost.append("%d %s by %s" % [P.s, q.kind, r.by])
+			await _snap(Q, "lost", r.by, G)
+		if r.way < .34:
+			shut.append("%d %s" % [P.s, q.kind])
+	print("cam zone %d seed %d: %.0f m, %d ways in | through walls %d %s | close %d %s | rider lost %d %s | way shut %d %s" % [z, sd, G.P.s, enter, walls.size(), walls.slice(0, 5), near.size(), near.slice(0, 6), lost.size(), lost.slice(0, 5), shut.size(), shut.slice(0, 8)])
+	ok(walls.size() <= 2, "zone %d: the rider went through a wall %d times" % [z, walls.size()])
+	ok(near.is_empty(), "zone %d: something filled the picture in %d looks" % [z, near.size()])
+	ok(lost.size() <= 5, "zone %d: the rider was out of sight in %d looks" % [z, lost.size()])
+	Save.d = before
+	G.queue_free()
+	await wait(.1)
+
+var snaps := {}
+var look_at_s := [] ## with --see=750,755 pictures are taken at these places as well
+## with --pic=PATH the first moment of every kind of fault is saved as a picture
+func _snap(Q: CamProbe, why: String, what: String, G: Node3D) -> void:
+	var a := OS.get_cmdline_user_args()
+	var to := ""
+	for q in a:
+		if q.begins_with("--pic="):
+			to = q.substr(6)
+	var k := why + "_" + what.get_slice("/", 0) + "_" + what.get_slice("/", 1).left(5)
+	if to == "" or snaps.has(k) or snaps.size() > 14:
+		return
+	snaps[k] = 1
+	var at := "%s zone %d s%d x%.1f h%.1f %s | %s" % [k, G.zone, G.P.s, G.P.x, G.P.h - G.W.T.y(G.P.s), what, Q.at_]
+	get_tree().paused = true
+	_eyes(true)
+	for i in 3:
+		await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png("%s_%s_%d.png" % [to, k, G.P.s])
+	_eyes(false)
+	print("snap ", at, " start ", G.P.start_s, " dist ", int(G.dist))
+	get_tree().paused = false
+
+func _eyes(on: bool) -> void:
+	RenderingServer.render_loop_enabled = on
+	RenderingServer.viewport_set_disable_3d(get_viewport().get_viewport_rid(), not on)
+
+func W_near(W: WorldGen, s: float, far: float) -> bool:
+	return W.sec_at(s + far).ceil < 90. and W.sec_at(s + far - 1.5).ceil > 90.

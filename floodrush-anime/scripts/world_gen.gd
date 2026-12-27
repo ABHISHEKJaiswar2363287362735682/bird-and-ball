@@ -53,6 +53,7 @@ class Sec:
 	var sd := 0
 	var hgt := 1.2
 	var ceil := 99.
+	var door := 99. ## height of the opening it is entered through
 	var opt := {}
 	var boxes: Array[Box] = []
 	var loot: Array = [] ## [s, x, height above surface, kind, node]
@@ -117,6 +118,20 @@ class Ctx:
 
 	func end() -> void:
 		grp = 0
+
+	## what is built between apart() and loose() stays a thing of its own: the bar of a low obstacle, which drops out of the picture once it is passed
+	var kept: Array = []
+	func apart() -> void:
+		kept = [o, i]
+		o = Geo.new()
+		i = Geo.new()
+		o.sky = kept[0].sky
+		i.sky = kept[1].sky
+
+	func loose(b: Box) -> void:
+		dyn.append([b, o if i.b.is_empty() else i, Transform3D()])
+		o = kept[0]
+		i = kept[1]
 
 	func inst(key: String, T: Transform3D, col := Color.WHITE) -> void:
 		if not items.has(key):
@@ -408,6 +423,8 @@ func _many(L: Array, mesh: Mesh) -> MultiMesh:
 	M.mesh = mesh
 	M.instance_count = L.size()
 	M.buffer = buf
+	if "--qa" in OS.get_cmdline_user_args(): # for the camera probe: reading them back from the graphics chip is slow, and the renderer of the tests forgets them
+		M.set_meta("buf", buf)
 	return M
 
 func _attach(q: Sec) -> void:
@@ -452,6 +469,7 @@ func _a_multi(q: Sec, c: Ctx, root: Node3D, key: String) -> void:
 		var l: int = e[1]
 		var m := MultiMeshInstance3D.new()
 		m.multimesh = e[0]
+		m.set_meta("key", key)
 		if q.dark > .5:
 			m.layers = 2
 		if l:
@@ -571,6 +589,12 @@ func tick(dt: float, s: float) -> void:
 					if b.fall == 0.:
 						crashed.emit(b)
 				continue
+			if b.kind == LOWBAR: # behind the rider it would hang between them and the camera
+				var gone := s - b.s1 - .1
+				if gone > 0.:
+					b.node.position.y -= (6. + gone * 14.) * dt
+					b.node.visible = gone < 3.
+				continue
 			if b.amp > 0. or b.vs > 0. or b.kind == ROT:
 				var nx := b.amp * sin(time * b.frq + b.pha)
 				b.vx = (nx - b.dx) / maxf(dt, .001)
@@ -596,7 +620,7 @@ func tick(dt: float, s: float) -> void:
 		for l in q.loot:
 			if l[4]:
 				var n: Node3D = l[4]
-				if l[0] < s - 3.2: # missed: gone before it fills the lens
+				if l[0] < s - 1.3: # missed: gone before it fills the lens
 					n.visible = false
 					continue
 				n.rotation.y = time * 1.6 + l[0] if l[3] < 3 else -T.yaw(l[0]) + .65 * sin(time * 2.2 + l[0]) # icons keep facing the rider

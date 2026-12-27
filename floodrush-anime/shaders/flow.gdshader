@@ -85,9 +85,12 @@ void fragment(){
 		for(int i=0;i<4;i++){ float an = float(i)*1.5708+0.6; vec3 q = VERTEX+(VIEW_MATRIX*vec4(cos(an)*rd,0.0,sin(an)*rd,0.0)).xyz+up*0.16; vec4 cl = PROJECTION_MATRIX*vec4(q,1.0); vec2 u = cl.xy/cl.w*0.5+0.5; float dz = zat(u,INV_PROJECTION_MATRIX)-q.z; c += step(0.07,dz)*step(dz,1.6); }
 		fo = max(fo,min(max(c-1.0,0.0)*0.5,0.95)*smoothstep(45.0,30.0,dist)*smoothstep(3.0,5.5,dist)); }
 #endif
-	float cap = smoothstep(0.78,1.05,texture(foam_t,(UV+o0*0.4)*0.053).g*0.75+fb*0.45)*min(COLOR.g*1.2,1.0)*0.55; fo = clamp(max(fo,cap),0.0,1.0);
+	float cap = smoothstep(0.78,1.05,texture(foam_t,(UV+o0*0.4)*0.053).g*0.75+fb*0.45)*min(COLOR.g*1.2,1.0)*0.34*smoothstep(-0.05,0.16,wh+r1.y*0.08);
+	// foam lies in patches of uneven size with open water between, so the same streak never comes round again; close to the camera it turns thin and glassy
+	float patch_ = texture(foam_t,(UV+o0*0.25)*vec2(0.043,0.017)+0.13).g*0.6+texture(foam_t,UV.yx*vec2(0.0071,0.021)+0.71).g*0.4; float full_ = smoothstep(0.60,0.85,COLOR.b); fo *= mix(mix(0.35,1.12,smoothstep(0.34,0.60,patch_)),1.0,full_);
+	float close_ = smoothstep(9.0,3.0,dist)*(1.0-full_*0.6); fo = clamp(max(fo,cap),0.0,1.0)*(1.0-close_*0.35);
 	float fx = web*0.75+fb*0.55; float th0 = 1.14-fo*0.66; float fw = 0.035+0.06*far; float foam = band(th0,fx,fw)*step(0.02,fo); float pale = band(th0-0.13,fx,fw)*step(0.02,fo); float ln = (1.0-smoothstep(0.018,0.045,abs(web-0.52)))*(1.0-foam)*mix(0.30,0.0,far)*open;
-	foam *= 1.0-ice*0.6;
+	foam *= (1.0-ice*0.6)*(1.0-close_*0.45); pale *= 1.0-close_*0.3;
 	vec3 R = reflect(-V,N); vec3 Rw = normalize((INV_VIEW_MATRIX*vec4(R,0.0)).xyz); Rw.y = abs(Rw.y); vec3 refl = mix(shallow_col*0.25+0.03,sky(Rw),smoothstep(0.0,0.9,open));
 #if Q > 0
 	{

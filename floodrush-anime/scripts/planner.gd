@@ -82,6 +82,8 @@ func put(kind: String, L: int, drop: float, tr := 0., o := {}, prof := "") -> Wo
 		var a: float = o.opt.a
 		var b: float = o.opt.b
 		f = func(t: float) -> float: return -drop * L / (b - a) if t * L > a and t * L < b else 0.
+	if o.has("ceil"):
+		o.door = {room = 3.6, passage = 4.5, barn = 4.6, hall = 6.2}.get(kind, o.ceil)
 	zs += L
 	sky -= L
 	last = kind

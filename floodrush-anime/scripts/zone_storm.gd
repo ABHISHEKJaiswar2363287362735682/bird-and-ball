@@ -224,13 +224,14 @@ static func boom(c: WorldGen.Ctx, s: float, x: float) -> void:
 	var at := Guard.fit(c, s, x, .25, 2.0, WorldGen.LOWBAR, 1.9, 0.)
 	if is_nan(at.x):
 		return
+	c.apart()
 	var g := c.o if c.sec.dark < .5 else c.i
 	for i in 8:
 		bx(g, "paint", c.at(s, x - 1.75 + i * .5, 1.52), Vector3(.5, .26, .16), Color(.95, .62, .04) if i % 2 else Color(.05, .05, .06), .8)
 	for e in [-1., 1.]:
 		bx(g, "rust", c.at(s, x + e * 2.05, .8), Vector3(.16, 1.9, .16), Color(.8, .8, .8))
 		bx(g, "glow", c.at(s, x + e * 1.4, 1.74), Vector3(.18, .16, .18), Color(1., .55, .05), 1.)
-	c.solid(s - .25, s + .25, x - 2., x + 2., 1.85, 1.85, WorldGen.LOWBAR, 1.08)
+	c.loose(c.solid(s - .25, s + .25, x - 2., x + 2., 1.85, 1.85, WorldGen.LOWBAR, 1.08))
 
 static func trackside(c: WorldGen.Ctx) -> void:
 	var q := c.sec
@@ -479,10 +480,11 @@ static func ruins(c: WorldGen.Ctx) -> void:
 				# low lintel between two stubs
 				var at := Guard.fit(c, s, m * hw * .3, .4, 3.2, WorldGen.LOWBAR, 2., 0.)
 				if not is_nan(at.x):
+					c.apart()
 					bx(c.o, "stone", c.at(s, at.y, 1.62), Vector3(6.4, .66, .7), MUD, .7)
 					for e in [-1., 1.]:
 						bx(c.o, "stone", c.at(s, at.y + e * 3.3, .7), Vector3(.5, 2.6, .8), MUD, .6)
-					c.solid(s - .35, s + .35, at.y - 3.2, at.y + 3.2, 1.95, 1.95, WorldGen.LOWBAR, 1.12)
+					c.loose(c.solid(s - .35, s + .35, at.y - 3.2, at.y + 3.2, 1.95, 1.95, WorldGen.LOWBAR, 1.12))
 					Zones.ducks(c, s - 5., at.y, 5, 0., 2.4)
 			2:
 				for i in 3:

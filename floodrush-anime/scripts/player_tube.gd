@@ -299,13 +299,13 @@ func tick(dt: float) -> void:
 		h = gy # forgiving lip
 	if air:
 		air_t += dt
-		vy -= G * dt * (.8 if soft > 0. else 1.)
+		vy -= _over(maxf(G * (.8 if soft > 0. else 1.), _dive())) * dt
 		if soft > 0. and q.g0 < INF and s > q.g0 - 2. and s < q.g1 and h + vy * dt < W.T.y(q.g1) + 1.2:
 			vy = maxf(vy, 1.5) # never dropped into a gap by a creature
 		h += vy * dt
 		peak = maxf(peak, h)
-		if h + 1.2 > W.T.y(s) + q.ceil and q.g0 == INF:
-			h = W.T.y(s) + q.ceil - 1.2
+		if h + HEAD > W.T.y(s) + q.ceil and q.g0 == INF:
+			h = W.T.y(s) + q.ceil - HEAD
 			vy = minf(vy, 0.)
 		if h <= gy:
 			soft = 0.
@@ -361,6 +361,42 @@ func tick(dt: float) -> void:
 		launched.emit(6.)
 	_grab(dt)
 	_place(dt)
+
+const HEAD := 1.65 ## room the rider needs above the tube, arms in the air
+
+## Flying towards a doorway: the pull that brings the tube down through the opening instead of into the wall above it.
+## It is worked out anew every step from as far off as the leap reaches, so the arc bends early and gently.
+func _dive() -> float:
+	for d in range(1, 13):
+		var q := W.sec_at(s + d * 3.)
+		if q.door > 90.:
+			continue
+		if W.sec_at(s).door < 90.:
+			return 0. # indoors already: the ceiling sees to it
+		var t := (q.s0 - 1.2 - s) / maxf(vs, 6.)
+		var over := h + vy * t - (W.T.y(q.s0) + q.door - HEAD - .25)
+		return minf(2. * over / (t * t), 90.) if t > .02 and over > 0. else 0.
+	return 0.
+
+## Falling towards a gate or a bridge across the route: float over it, or drop below it in good time, never through the beam.
+func _over(g: float) -> float:
+	for d in [0., 20., 40.]:
+		for o in W.sec_at(s + d).over:
+			var under: float = W.T.y(o[0]) + o[2]
+			var top := under + 4.4
+			var t: float = (o[0] - 1. - s) / maxf(vs, 6.)
+			if o[1] + 9. < s or t > 1.5 or h < under - HEAD and vy <= 0.:
+				continue
+			if h > top - .5 and o[0] - s < 9. or h > top + 2.: # high enough: stay so until the camera is across too
+				var t2: float = maxf((o[1] + 9. - s) / maxf(vs, 6.), .02)
+				var a: float = 2. * (h + vy * t2 - top) / (t2 * t2)
+				if a > -30.:
+					return clampf(a, -30., g)
+			if t > .02:
+				var b: float = 2. * (h + vy * t - (under - HEAD - .3)) / (t * t)
+				if b > g:
+					return minf(b, 90.)
+	return g
 
 func _grab(dt: float) -> void:
 	var q := W.sec_at(s)

@@ -203,11 +203,12 @@ static func call_tpl(c: WorldGen.Ctx, t: String) -> void:
 				Kit.plant(c.o, c.at(s, x), 5.2, 1.7, 2.2)
 				c.solid(s - 1.1, s + 1.1, x - 2.6, x + 2.6, 1.8, 1.8)
 				# duct run overhead: duck or go round
+				c.apart()
 				var T := c.at(s + 7., -x * .55, 1.12)
 				c.o.box("metal", T, Vector3(8., .7, .8), Color(.45, .47, .48), .8, "", 63)
 				for e in [-3.8, 3.8]:
 					c.o.box("metal", c.at(s + 7., -x * .55 + e), Vector3(.14, 1.2, .14), Color(.2, .2, .2))
-				c.solid(s + 6.6, s + 7.4, -x * .55 - 4., -x * .55 + 4., 1.85, 1.85, WorldGen.LOWBAR, 1.0)
+				c.loose(c.solid(s + 6.6, s + 7.4, -x * .55 - 4., -x * .55 + 4., 1.85, 1.85, WorldGen.LOWBAR, 1.0))
 				Zones.ducks(c, s + 2., -x * .55, 4)
 			for i in 5:
 				Kit.vent(c.o, c.at(P.call(.1 + i * .19), (10.4 if i % 2 else -10.2)))
@@ -381,7 +382,7 @@ static func cliff_hole(c: WorldGen.Ctx, R: float) -> void:
 			var o: float = rad[k] - R
 			var z := (ZoneWild.ns(x * .16 + 7., y * .16) - .25) * minf(o * .8, 5.) + (ZoneWild.ns(x * .55, y * .55 + 5.) - .3) * minf(o, 1.6) - maxf(0., y - 9.) * .75
 			var crag := (ZoneWild.ns(x * .055 + 11., 4.) * 1.5 + ZoneWild.ns(x * .19, 9.) * .45 - .75) * smoothstep(8., 40., o) * maxf(y, 0.) * .75
-			row.append(T * Vector3(x, y + ZoneWild.ns(x * .1, 3.) * minf(o * .3, 6.) + crag, z - maxf(0., crag) * .5))
+			row.append(T * Vector3(x, y + ZoneWild.ns(x * .1, 3.) * minf(o * .3, 6.) * smoothstep(-R, 2., y) + crag, z - maxf(0., crag) * .5))
 		P.append(row)
 	# a wood on its ledges and a gate before the mouth
 	var r := Scenery.rng(c.sec, 4)
@@ -585,11 +586,12 @@ static func street(c: WorldGen.Ctx) -> void:
 			4:
 				# fallen lamp and scaffold boards to duck under
 				var x := 2. * m
+				c.apart()
 				c.o.tube("metal", [c.at(s, x - 6., 1.35).origin, c.at(s, x + 6., 1.55).origin], .11, 8, Color(.45, .44, .40))
 				c.o.tube("metal", [c.at(s + .5, x - 6., 1.9).origin, c.at(s + .5, x + 6., 1.75).origin], .07, 8, Color(.5, .3, .1))
 				for e in [-6., 6.]:
 					c.o.tube("metal", [c.at(s, x + e, -1.).origin, c.at(s, x + e, 3.6).origin], .08, 8, Color(.45, .44, .40))
-				c.solid(s - .2, s + .7, x - 6., x + 6., 1.9, 1.9, WorldGen.LOWBAR, 1.0)
+				c.loose(c.solid(s - .2, s + .7, x - 6., x + 6., 1.9, 1.9, WorldGen.LOWBAR, 1.0))
 				Zones.ducks(c, s - 5., x, 4)
 		k += 1
 		u += Zones.step(q) * 1.15
@@ -721,10 +723,11 @@ static func tunnel(c: WorldGen.Ctx) -> void:
 		u += Zones.step(q)
 
 static func low_pipe(c: WorldGen.Ctx, s: float, hw: float) -> void:
+	c.apart()
 	c.i.tube("rust", [c.at(s, -hw - .7, 1.55).origin, c.at(s, hw + .7, 1.55).origin], .42, 12, Color(.9, .85, .8, .06))
 	for e in [-hw * .5, hw * .5]:
 		c.i.tube("rust", [c.at(s, e - .1, 1.55).origin, c.at(s, e + .1, 1.55).origin], .55, 12, Color(.7, .6, .5, .06))
-	c.solid(s - .42, s + .42, -hw - .5, hw + .5, 2., 2., WorldGen.LOWBAR, 1.05)
+	c.loose(c.solid(s - .42, s + .42, -hw - .5, hw + .5, 2., 2., WorldGen.LOWBAR, 1.05))
 
 static func fork(c: WorldGen.Ctx) -> void:
 	var q := c.sec
@@ -758,8 +761,9 @@ static func fork(c: WorldGen.Ctx) -> void:
 
 const YEL_ := Color(.80, .42, .02)
 static func low_half(c: WorldGen.Ctx, s: float, x: float) -> void:
+	c.apart()
 	c.i.tube("rust", [c.at(s, x - 4.1, 1.5).origin, c.at(s, x + 4.1, 1.5).origin], .36, 12, Color(.9, .85, .8, .06))
-	c.solid(s - .4, s + .4, x - 3.5, x + 3.5, 1.9, 1.9, WorldGen.LOWBAR, 1.05)
+	c.loose(c.solid(s - .4, s + .4, x - 3.5, x + 3.5, 1.9, 1.9, WorldGen.LOWBAR, 1.05))
 
 static func cistern(c: WorldGen.Ctx) -> void:
 	var q := c.sec

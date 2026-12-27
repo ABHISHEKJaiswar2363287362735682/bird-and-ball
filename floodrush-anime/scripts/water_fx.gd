@@ -168,9 +168,9 @@ func update(dt: float) -> void:
 	if wet and (acc > .05 or tr.is_empty()):
 		acc = 0.
 		fresh = 0. if tr.is_empty() or tr[-1][3] <= 0. else minf(fresh + .2, 1.)
-		tr.append([P.s, P.x, P.h, maxf(clampf(.55 + sp * .5 + (.35 if P.boosting else 0.), 0., 1.3) * fresh, .02), W.time])
+		tr.append([P.s, P.x, P.h, maxf(clampf(.55 + sp * .5 + (.35 if P.boosting else 0.), 0., 1.3) * fresh, .02), W.time, clampf(.5 - P.vx * .05, 0., 1.)])
 	elif not wet and not tr.is_empty() and tr[-1][3] > 0.:
-		tr.append([P.s, P.x, P.h, 0., W.time])
+		tr.append([P.s, P.x, P.h, 0., W.time, .5])
 	var LIFE := 1.15
 	while tr.size() > 2 and W.time - tr[0][4] > LIFE:
 		tr.pop_front()
@@ -184,23 +184,23 @@ func update(dt: float) -> void:
 		var ix := PackedInt32Array()
 		var S := tr.duplicate()
 		if wet:
-			S.append([P.s + .12, P.x, P.h, tr[-1][3], W.time])
+			S.append([P.s + .12, P.x, P.h, tr[-1][3], W.time, tr[-1][5]])
 		const M := 8
 		for i in S.size():
 			var e: Array = S[i]
 			var age: float = (W.time - e[4]) / LIFE
-			var w := .66 + age * 1.25
-			if e.size() < 10: # the track under a point of the wake never changes
+			var w := .62 + age * 1.9
+			if e.size() < 11: # the track under a point of the wake never changes
 				var sc := W.sec_at(e[0])
 				var o := W.T.pos(e[0], 0., 0.)
 				e.append_array([sc if sc.shape != "flat" or sc.g0 < INF else null, W.T.y(e[0]), o + Vector3(W.T.ox, W.T.oy, W.T.oz), W.T.pos(e[0], 1., 0.) - o, sc.depth > .3])
-			var dep: bool = e[9]
-			var at := Vector3(e[7].x - W.T.ox, -W.T.oy, e[7].z - W.T.oz)
-			var side: Vector3 = e[8]
+			var dep: bool = e[10]
+			var at := Vector3(e[8].x - W.T.ox, -W.T.oy, e[8].z - W.T.oz)
+			var side: Vector3 = e[9]
 			for j in M + 1:
 				var a := j / float(M)
 				var xx: float = e[1] + (a * 2. - 1.) * w
-				var g: float = e[6] if e[5] == null else e[6] + (e[5] as WorldGen.Sec).off(e[0], xx)
+				var g: float = e[7] if e[6] == null else e[7] + (e[6] as WorldGen.Sec).off(e[0], xx)
 				var hy: float = g if absf(g - e[2]) < .9 else e[2]
 				if dep:
 					hy += WorldGen.wave(e[0], xx, W.time)
@@ -208,7 +208,7 @@ func update(dt: float) -> void:
 				n.append(Vector3.UP)
 				u.append(Vector2(a, age))
 				u2.append(Vector2(0, fmod(e[0], 1000.)))
-				c.append(Color(minf(e[3], 1.) * smoothstep(0., 2., float(i)), 0, 0))
+				c.append(Color(minf(e[3], 1.) * smoothstep(0., 2., float(i)), e[5], 0))
 		for i in S.size() - 1:
 			if S[i][3] <= 0. or S[i + 1][0] - S[i][0] > 4.:
 				continue

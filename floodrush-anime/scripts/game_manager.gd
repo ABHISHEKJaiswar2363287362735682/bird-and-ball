@@ -185,6 +185,10 @@ func _ready() -> void:
 		Save.d.best = 2000.
 	if qa.has("secs"):
 		secs = float(qa.secs)
+	if qa.has("camdebug"):
+		var cp := CamProbe.new()
+		add_child(cp)
+		cp.setup(self, true)
 	if qa.has("shots") or qa.has("skip"):
 		var q := QA.new()
 		q.G = self
