@@ -107,6 +107,19 @@ func _roof(cs: float) -> float:
 		var q := W.sec_at(cs + d)
 		if q.ceil < 90.:
 			m = minf(m, W.T.y(cs + d) + q.ceil - .45 + d * .4)
+	# not up again before the lintel of the way out is behind the lens
+	for d in [-.9, -.3, .4, 1.2]:
+		var q := W.sec_at(cs + d)
+		if q.ceil < 90. and P.s > q.s1 - 1. and cs > q.s1 - 3.:
+			m = minf(m, W.T.y(q.s1) + minf(q.ceil, q.door) - .5)
+	# beams, pipe racks and bridges the rider passes below, also when they came down from a jump just in front of one
+	for q in W.secs:
+		if q.s0 > P.s + 4. or q.s1 < cs - 1.:
+			continue
+		for o in q.over:
+			var under: float = W.T.y(o[0]) + o[2]
+			if P.h < under - .6 and cs < o[1] + .3 and P.s > o[0] - 3.:
+				m = minf(m, under - .5 + maxf(0., o[0] - cs - .3) * .6)
 	return m
 
 func update(dt: float, menu: bool) -> void:

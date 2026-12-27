@@ -60,7 +60,12 @@ void fragment(){
 #endif
 	float cap = smoothstep(0.78,1.05,texture(foam_t,(UV+o0*0.4)*0.053).g*0.75+fb*0.45)*min(COLOR.g*1.2,1.0)*0.34*smoothstep(-0.05,0.16,wh+r1.y*0.08);
 	// foam lies in patches of uneven size with open water between, so the same streak never comes round again; close to the camera it turns thin and glassy
-	float patch_ = texture(foam_t,(UV+o0*0.25)*vec2(0.043,0.017)+0.13).g*0.6+texture(foam_t,UV.yx*vec2(0.0071,0.021)+0.71).g*0.4; float full_ = smoothstep(0.60,0.85,froth); fo *= mix(mix(0.35,1.12,smoothstep(0.34,0.60,patch_)),1.0,full_);
+#if Q > 0
+	float patch_ = texture(foam_t,(UV+o0*0.25)*vec2(0.043,0.017)+0.13).g*0.6+texture(foam_t,UV.yx*vec2(0.0071,0.021)+0.71).g*0.4;
+#else
+	float patch_ = fb;
+#endif
+	float full_ = smoothstep(0.60,0.85,froth); fo *= mix(mix(0.35,1.12,smoothstep(0.34,0.60,patch_)),1.0,full_);
 	float close_ = smoothstep(9.0,3.0,dist)*(1.0-full_*0.6); fo = clamp(max(fo,cap),0.0,1.0)*(1.0-close_*0.35);
 	float fx = web*0.75+fb*0.55; float th0 = 1.14-fo*0.66; float fw = 0.035+0.06*far; float foam = band(th0,fx,fw)*step(0.02,fo); float pale = band(th0-0.13,fx,fw)*step(0.02,fo); float ln = (1.0-smoothstep(0.018,0.045,abs(web-0.52)))*(1.0-foam)*mix(0.30,0.0,far)*open;
 	foam *= (1.0-ice*0.6)*(1.0-close_*0.45); pale *= 1.0-close_*0.3;
@@ -80,7 +85,9 @@ void fragment(){
 	if(ice>0.5){ float cr = 1.0-smoothstep(0.0,0.06,abs(texture(foam_t,UV*0.045).r-0.55)); body = mix(shallow_col,vec3(0.86,0.96,1.0),cr*0.7+band(0.55,fb,0.03)*0.3); }
 	vec3 c = mix(body,mix(body,vec3(0.72,0.93,0.97),0.65),pale*0.7); c = mix(c,vec3(0.90,0.97,1.0),ln); c = mix(c,vec3(0.97,0.99,1.0),foam);
 	// glints: small bright flecks towards the sun
-	vec3 sv = normalize((VIEW_MATRIX*vec4(sun_dir,0.0)).xyz); vec2 gp = (UV+mix(o0,o1,step(0.5,p0))*0.9)*vec2(3.2,1.5); vec2 gi = floor(gp); vec2 gf = fract(gp)-0.5; float gr = th(gi); float gl = step(0.955,gr)*smoothstep(0.42,0.12,length(gf*vec2(1.0,2.6)))*(0.5+0.5*sin(TIME*9.0+gr*700.0))*smoothstep(70.0,18.0,dist)*step(0.02,sun_e)*open; gl += band(0.93,dot(reflect(-sv,N),V),0.012)*open*step(0.02,sun_e)*0.8;
+	vec3 sv = normalize((VIEW_MATRIX*vec4(sun_dir,0.0)).xyz); vec2 gp = (UV+mix(o0,o1,step(0.5,p0))*0.9)*vec2(3.2,1.5); vec2 gi = floor(gp); vec2 gf = fract(gp)-0.5; float gr = th(gi); float gl = step(0.955,gr)*smoothstep(0.42,0.12,length(gf*vec2(1.0,2.6)))*(0.5+0.5*sin(TIME*9.0+gr*700.0))*smoothstep(70.0,18.0,dist)*step(0.02,sun_e)*open; 
+	// the sun's own mirror image: a path of separate glints, never one white sheet
+	gl += band(0.985,dot(reflect(-sv,N),V)+(web-0.62)*0.16,0.010)*open*step(0.02,sun_e)*mix(0.35,0.75,smoothstep(4.0,14.0,dist));
 	ALBEDO = c*(1.0-F); NORMAL = normalize(NORMAL+vec3(0.0)); EMISSION = shade(c,open)*(1.0-F)+refl*F+vec3(1.0,0.98,0.90)*gl*(1.0-foam)*0.9;
 	EMISSION += lum*(foam*0.9+ln*2.0+band(0.60,st,0.02)*0.4)*smoothstep(0.2,0.6,dp); ALPHA = mix(1.0,smoothstep(0.0,0.45,COLOR.b*1.45-texture(foam_t,UV*vec2(0.21,0.15)).g*0.45),seam);
 }

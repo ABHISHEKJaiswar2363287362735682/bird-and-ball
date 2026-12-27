@@ -69,6 +69,10 @@ They float every 150 to 230 m, only over water with nothing in the way.
 
 The first comes after about 1.5 km, the next about 2.6 km after the last one ends, in Spring Melt, Red Canyon, Alien Reach and Ember Fields (Storm Tyrant) or Tide Isles (Leviathan). Collect the drifting sparks: each one strikes the boss, nine bring it down. Every third hit starts a harder stage. Win for 5,000 points, a trail of ducks and a power-up. After 72 seconds it gives up and leaves.
 
+## Moving obstacles (`Zones.extras`)
+
+In seven places an open stretch can hold a gate whose two doors swing from side to side, or a red footbridge whose middle drops into the current as the rider comes near. A way at least 2.2 m wide always stays open.
+
 ## Daily goals (`scripts/goals.gd`)
 
 Three goals a day pay 80, 180 and 350 ducks, and 200 more for all three. A daily gift grows from 50 to 500 ducks over seven days in a row. Everything works offline and uses the date of the device.

@@ -36,7 +36,8 @@ const AIR := {
 	9: [3, "ffffff", "e6f0ff", "ffffff", "e6f0ff", .085, .057, 2.0, -.8], 10: [0, "ffb8d1", "ff6b99", "ffd9e6", "ff8fb2", .13, .085, 2.0, -.45], 11: [6, "ffe9b8", "f2c67c", "ffdf9c", "f2c67c", .045, .03, 3.2, -.1]}
 var air_z := -1
 
-func petals(on: bool, zone: int, dark: float) -> void:
+## `lead`: the last metres of the pipe between two places, where the next one already blows in
+func petals(on: bool, zone: int, dark: float, lead := false) -> void:
 	if leaves == null:
 		leaves = FX.make(110, 5., .11, false)
 		var q := QuadMesh.new()
@@ -53,7 +54,7 @@ func petals(on: bool, zone: int, dark: float) -> void:
 		m.scale_max = 1.3
 		leaves.preprocess = 3.
 		add_child(leaves)
-	var here := (dark > .5) == (zone == 1)
+	var here := (dark > .5) == (zone == 1) or lead
 	if here and air_z != zone:
 		air_z = zone
 		var a: Array = AIR[zone]

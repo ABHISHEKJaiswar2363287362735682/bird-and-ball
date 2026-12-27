@@ -597,8 +597,8 @@ func tick(dt: float, s: float) -> void:
 			if b.kind == LOWBAR: # behind the rider it would hang between them and the camera
 				var gone := s - b.s1 - .1
 				if gone > 0.:
-					b.node.position.y -= (6. + gone * 14.) * dt
-					b.node.visible = gone < 3.
+					b.node.position.y -= (14. + gone * 22.) * dt
+					b.node.visible = gone < 2.
 				continue
 			if b.amp > 0. or b.vs > 0. or b.kind == ROT:
 				var nx := b.amp * sin(time * b.frq + b.pha)

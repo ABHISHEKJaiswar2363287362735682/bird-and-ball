@@ -27,6 +27,7 @@ var slow := 0.
 var zone := 0
 var zone_k := 1.
 var zone_from := 0
+var zone_s := -99. ## where the look last changed
 var secs := -1.
 var log_t := 0.
 var who := 0 ## rider of this run
@@ -208,6 +209,7 @@ func new_world() -> void:
 	zone = zone_at(P.start_s)
 	zone_from = zone
 	zone_k = 1.
+	zone_s = -99.
 	P.reset(W)
 	P.run = false
 	C.reset()
@@ -551,6 +553,7 @@ func _frame(dt: float) -> void:
 	var z := zone_at(P.s + 4.)
 	if z != zone:
 		zone_from = zone
+		zone_s = P.s
 		zone = z
 		zone_k = 0.
 		if st == RUN:
@@ -561,7 +564,7 @@ func _frame(dt: float) -> void:
 	C.update(dt, st == MENU)
 	Lens.at.rush = lerpf(Lens.at.rush, 0. if st == MENU or not P.alive else clampf((P.vs - 13.) / 16., 0., .8) + (.45 if P.boosting else 0.), 1. - exp(-dt * 4.))
 	V.show_at((.95 if P.boosting else clampf((P.vs - 24.) / 14., 0., .5)) if st == RUN and P.alive else 0., real)
-	X.petals(st == MENU or P.alive, zone, W.sec_at(P.s).dark)
+	X.petals(st == MENU or P.alive, zone, W.sec_at(P.s).dark, P.s - zone_s < 40.)
 	var q := W.sec_at(P.s)
 	if st != PAUSE: # no duck in front of the rider behind the menu
 		for l in q.loot:

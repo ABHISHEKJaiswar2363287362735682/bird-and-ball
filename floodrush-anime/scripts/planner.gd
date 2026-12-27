@@ -233,7 +233,7 @@ func _leave() -> void:
 		put("pipe", 56, 8., turn(.5), {zone = 1, opt = {portal = "conc" if from == 3 else ZoneFar.BK[from].soft, face = "rock" if from == 3 else ZoneFar.BK[from].rock}, shape = "pipe", R = 3.6, ceil = 6.8, hw0 = 3.4, hw1 = 3.4, dark = 1., sky0 = .05, sky1 = .05, flow = "sewer", v = 21., depth = .06})
 	zone = to
 	zs = 0.
-	marks.append([W.T.end() - (0 if to == 1 else 22), zone])
+	marks.append([W.T.end() - (0 if to == 1 else 34), zone])
 	_enter(to)
 
 func _enter(z: int) -> void:

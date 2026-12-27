@@ -159,7 +159,7 @@ static func surface(c: WorldGen.Ctx) -> void:
 				var foam := .0
 				if q.g0 < INF:
 					foam = .75 * exp(-absf(s - q.g0) / 2.) if s <= q.g0 else .95 * exp(-(s - q.g1) / 7.)
-				foam = maxf(foam, clampf(-sl * 1.3 - .10, 0., .55))
+				foam = maxf(foam, clampf(-sl * 1.1 - .10, 0., .40))
 				if q.depth > .3:
 					foam = maxf(foam, .35 * smoothstep(hw - 1.2, hw, absf(x))) if ins == 0 else foam
 				var vv := v
