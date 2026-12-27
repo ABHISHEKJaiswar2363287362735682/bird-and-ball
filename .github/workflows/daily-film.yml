@@ -3,8 +3,9 @@ name: Daily gameplay film
 # Every day: films one new raw ride of floodrush-anime and posts it to YouTube through Composio.
 # Needs the repository secret COMPOSIO_API_KEY. To stop it: Actions > Daily gameplay film > ... > Disable workflow.
 on:
-  schedule:
-    - cron: '23 8 * * *' # 13:53 in India, just after YouTube's daily limit starts anew
+  # off until the private test video has been approved
+  # schedule:
+  #   - cron: '23 8 * * *' # 13:53 in India, just after YouTube's daily limit starts anew
   workflow_dispatch:
     inputs:
       post:
@@ -14,7 +15,7 @@ on:
       privacy:
         type: choice
         options: [public, unlisted, private]
-        default: public
+        default: private
       seconds:
         description: Length in seconds
         default: '90'
@@ -77,7 +78,7 @@ jobs:
         if: env.POST == 'true' && steps.day.outputs.skip != 'true'
         env:
           COMPOSIO_API_KEY: ${{ secrets.COMPOSIO_API_KEY }}
-          YOUTUBE_ACCOUNT: youtube_recoup-shank
+          YOUTUBE_ACCOUNT: youtube_belash-esox # Parallel Verse Anime
           PRIVACY: ${{ inputs.privacy }}
         run: |
           set -o pipefail
