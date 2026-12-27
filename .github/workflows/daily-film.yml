@@ -1,0 +1,90 @@
+name: Daily gameplay film
+
+# Every day: films one new raw ride of floodrush-anime and posts it to YouTube through Composio.
+# Needs the repository secret COMPOSIO_API_KEY. To stop it: Actions > Daily gameplay film > ... > Disable workflow.
+on:
+  schedule:
+    - cron: '23 8 * * *' # 13:53 in India, just after YouTube's daily limit starts anew
+  workflow_dispatch:
+    inputs:
+      post:
+        description: Post the film to YouTube
+        type: boolean
+        default: false
+      privacy:
+        type: choice
+        options: [public, unlisted, private]
+        default: public
+      seconds:
+        description: Length in seconds
+        default: '90'
+  push: # a test on the working branch: films, never posts
+    branches: ['claude/**']
+    paths: ['.github/workflows/daily-film.yml', 'floodrush-anime/tools/film/**']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily-film
+
+jobs:
+  film:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    env:
+      GH_TOKEN: ${{ github.token }}
+      POST: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.post) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: floodrush-anime
+
+      - name: Which day, and was it posted already
+        id: day
+        run: |
+          D=$(( ( $(date -u +%s) - $(date -u -d 2026-12-27 +%s) ) / 86400 ))
+          echo "day=$D" >> "$GITHUB_OUTPUT"
+          gh release view daily-film -R "$GITHUB_REPOSITORY" --json body -q .body > log.txt 2>/dev/null || true
+          if [ "$POST" = true ] && grep -q "^Day $D:" log.txt; then echo "Day $D is posted already"; echo "skip=true" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Tools
+        if: steps.day.outputs.skip != 'true'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq xvfb ffmpeg mesa-vulkan-drivers libvulkan1 libxcursor1 libxinerama1 libxrandr2 libxi6 libxkbcommon0 >/dev/null
+          curl -fsSL -o godot.zip https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          unzip -q godot.zip && sudo mv Godot_v4.7.2-stable_linux.x86_64 /usr/local/bin/godot
+          godot --version
+
+      - name: Film
+        if: steps.day.outputs.skip != 'true'
+        env:
+          SECS: ${{ inputs.seconds || (github.event_name == 'push' && '20') || '90' }}
+        run: python3 floodrush-anime/tools/film/film.py "$RUNNER_TEMP/film" --day ${{ steps.day.outputs.day }} --seconds "$SECS"
+
+      - uses: actions/upload-artifact@v4
+        if: steps.day.outputs.skip != 'true'
+        with:
+          name: film
+          retention-days: 7
+          path: |
+            ${{ runner.temp }}/film/video.mp4
+            ${{ runner.temp }}/film/sheet.jpg
+            ${{ runner.temp }}/film/info.json
+
+      - name: Post to YouTube
+        if: env.POST == 'true' && steps.day.outputs.skip != 'true'
+        env:
+          COMPOSIO_API_KEY: ${{ secrets.COMPOSIO_API_KEY }}
+          YOUTUBE_ACCOUNT: youtube_recoup-shank
+          PRIVACY: ${{ inputs.privacy }}
+        run: |
+          set -o pipefail
+          R="-R $GITHUB_REPOSITORY"
+          gh release view daily-film $R >/dev/null 2>&1 || gh release create daily-film $R --prerelease --target "$GITHUB_SHA" -t "Daily gameplay film" -n "Films posted by the daily workflow."
+          gh release upload daily-film $R --clobber "$RUNNER_TEMP/film/video.mp4"
+          python3 -u floodrush-anime/tools/film/post.py "$RUNNER_TEMP/film/info.json" "https://github.com/$GITHUB_REPOSITORY/releases/download/daily-film/video.mp4" | tee post.txt
+          { gh release view daily-film $R --json body -q .body; echo "Day ${{ steps.day.outputs.day }}: $(grep ^POSTED post.txt)"; } > notes.txt
+          gh release edit daily-film $R -F notes.txt
+          grep ^POSTED post.txt >> "$GITHUB_STEP_SUMMARY"
