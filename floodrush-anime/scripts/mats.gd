@@ -148,14 +148,16 @@ static func warm(lv: int) -> void:
 		water[kind] = Shader.new()
 		water[kind].code = (load("res://shaders/flow.gdshader") as Shader).code.replace("#define Q 2", "#define Q %d" % kind)
 	var fs: Shader = water[kind]
-	for k: String in FLOW:
-		var a: Array = FLOW[k]
+	for f: String in FLOW.keys() + FLOW.keys().map(func(x: String) -> String: return x + "+"): # with a plus: the strip that leads over from the water before
+		var k := f
+		var a: Array = FLOW[f.trim_suffix("+")]
 		if not flows.has(k):
 			var s := ShaderMaterial.new()
 			flows[k] = s
 			m["~" + k] = s
 		flows[k].shader = fs
-		flows[k].render_priority = -10
+		flows[k].render_priority = -9 if k.ends_with("+") else -10
+		flows[k].set_shader_parameter("seam", 1. if k.ends_with("+") else 0.)
 		for q in [["bed_c", tex(a[0] + "_c")], ["grey", grey(tex(a[0] + "_c"))], ["wn", tex("water_n")], ["foam_t", tex("foam")], ["tile", a[1]], ["bed_tint", _h(a[2])], ["deep_col", _h(a[3])], ["shallow_col", _h(a[4])], ["full", a[7]], ["gloss", a[5]], ["ice", a[6]]]:
 			flows[k].set_shader_parameter(q[0], q[1])
 	glow_water()
@@ -172,8 +174,9 @@ static func styled(src: Material, key: String, a: Dictionary, leaf: Dictionary) 
 	return m[id]
 
 static func glow_water() -> void:
-	flows.xeno.set_shader_parameter("lum", Vector3(.05, .62, .60))
-	flows.ember.set_shader_parameter("lum", Vector3(.10, .03, .0))
+	for e in ["", "+"]:
+		flows["xeno" + e].set_shader_parameter("lum", Vector3(.05, .62, .60))
+		flows["ember" + e].set_shader_parameter("lum", Vector3(.10, .03, .0))
 
 static func flow_set(n: String, v: Variant) -> void:
 	for k in flows:

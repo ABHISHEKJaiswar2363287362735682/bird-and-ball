@@ -20,6 +20,7 @@ var fs: Font
 var fly: Array = [] ## [label, progress, from]
 var fly_i := 0
 var shown := 0. ## score as displayed
+var goal := 100. ## best distance when the run began
 var ban_t := 0.
 var pop_t := 0.
 var duck_t := 0.
@@ -660,6 +661,57 @@ class Fuse extends Control:
 			draw_style_box(f, Rect2(0, 0, maxf(16., size.x * k), 16))
 
 # ---- HUD
+## slanted ink plate behind numbers, with a coloured edge; the left one fills toward the player's best distance, the right one carries a duck
+class Plate extends Control:
+	var duck := false
+	var k := 0. ## share of the best distance
+	func _init() -> void:
+		mouse_filter = MOUSE_FILTER_IGNORE
+	func _quad(x0: float, x1: float, y0: float, y1: float, c: Color) -> void:
+		var t := .16 # lean of the short sides
+		var P := PackedVector2Array([Vector2(x0 + (size.y - y0) * t, y0), Vector2(x1 + (size.y - y0) * t, y0), Vector2(x1 + (size.y - y1) * t, y1), Vector2(x0 + (size.y - y1) * t, y1)])
+		draw_colored_polygon(P, c)
+		P.append(P[0])
+		draw_polyline(P, c, 1.5, true)
+	func _draw() -> void:
+		var w := size.x - size.y * .16
+		_quad(0., w, 0., size.y, Color(NAVY, .50))
+		if duck:
+			_quad(w - 10., w, 0., size.y, YEL)
+			var c := Vector2(54., size.y * .54)
+			for p in [[Vector2(0, 8), 27., 1.28], [Vector2(10, -16), 18., 1.]]: # body and head, ink outline first
+				draw_set_transform(c + p[0], 0., Vector2(p[2], 1.))
+				draw_circle(Vector2.ZERO, p[1] + 4., NAVY, true, -1., true)
+			draw_set_transform(c)
+			draw_colored_polygon(PackedVector2Array([Vector2(24, -19), Vector2(44, -11), Vector2(24, -5)]), Color(1., .45, .08))
+			for p in [[Vector2(0, 8), 27., 1.28], [Vector2(10, -16), 18., 1.]]:
+				draw_set_transform(c + p[0], 0., Vector2(p[2], 1.))
+				draw_circle(Vector2.ZERO, p[1], YEL, true, -1., true)
+			draw_set_transform(c)
+			draw_arc(Vector2(-6, 6), 13., .3, 2.7, 12, YEL.darkened(.28), 5., true)
+			draw_circle(Vector2(16, -20), 4., NAVY, true, -1., true)
+			draw_set_transform(Vector2.ZERO)
+		else:
+			_quad(0., 10., 0., size.y, YEL)
+			_quad(26., w - 16., size.y - 15., size.y - 7., Color(1, 1, 1, .20))
+			if k > .01:
+				_quad(26., lerpf(26., w - 16., minf(k, 1.)), size.y - 15., size.y - 7., YEL if k >= 1. else Color(.35, .80, 1.))
+
+## band behind a message: wipes open from the middle, tapered ends
+class Strip extends MarginContainer:
+	var o := 0.
+	func _init() -> void:
+		mouse_filter = MOUSE_FILTER_IGNORE
+	func _draw() -> void:
+		if o < .01:
+			return
+		var c := size.x * .5
+		var h := c * o
+		var y := size.y
+		draw_colored_polygon(PackedVector2Array([Vector2(c - h + 40. * o, 0), Vector2(c + h, 0), Vector2(c + h - 40. * o, y), Vector2(c - h, y)]), Color(NAVY, .60))
+		for q in [0., y - 6.]:
+			draw_colored_polygon(PackedVector2Array([Vector2(c - h + 40. * o * (1. - q / y), q), Vector2(c + h - 40. * o * q / y, q), Vector2(c + h - 40. * o * (q + 6.) / y, q + 6.), Vector2(c - h + 40. * o * (1. - (q + 6.) / y), q + 6.)]), YEL)
+
 class Gauge extends Control:
 	## the tube itself is the gauge: one arc for each air chamber, boost filling the middle; hold it to boost
 	var n := 3
@@ -762,25 +814,41 @@ func _hud() -> void:
 	safe.add_child(v)
 	var top := row(24)
 	v.add_child(top)
-	var lc := col(-20)
-	L.dist = over("0 m", 108)
-	L.score = over("0", 50, Color(.86, .94, 1.))
-	lc.add_child(L.dist)
-	lc.add_child(L.score)
+	var lc := col(0)
+	var pl := Plate.new()
+	pl.custom_minimum_size = Vector2(400, 184)
+	L.plate = pl
+	var pc := col(-22)
+	pc.position = Vector2(34, -4)
+	L.dist = over("0 m", 100)
+	L.score = over("0", 44, Color(.80, .91, 1.))
+	pc.add_child(L.dist)
+	pc.add_child(L.score)
+	pl.add_child(pc)
+	lc.add_child(pl)
 	L.pows = Pows.new()
 	L.pows.custom_minimum_size = Vector2(400, 0)
-	lc.add_child(gap(26))
+	lc.add_child(gap(14))
 	lc.add_child(L.pows)
 	top.add_child(lc)
 	top.add_child(gap())
-	var rc := col(8)
+	var rc := col(18)
 	var pb := btn("", func() -> void: G.pause(true), 0, 120)
 	pb.custom_minimum_size = Vector2(120, 120)
 	pb.size_flags_horizontal = Control.SIZE_SHRINK_END
 	pb.add_child(Pause.new())
 	rc.add_child(pb)
-	L.ducks = over("0", 58, YEL, HORIZONTAL_ALIGNMENT_RIGHT)
-	rc.add_child(L.ducks)
+	var dp := Plate.new()
+	dp.duck = true
+	dp.custom_minimum_size = Vector2(236, 88)
+	dp.size_flags_horizontal = Control.SIZE_SHRINK_END
+	L.ducks = over("0", 56, YEL, HORIZONTAL_ALIGNMENT_RIGHT)
+	L.ducks.set_anchors_preset(Control.PRESET_FULL_RECT)
+	L.ducks.offset_right = -30
+	L.ducks.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	dp.add_child(L.ducks)
+	L.dplate = dp
+	rc.add_child(dp)
 	top.add_child(rc)
 	# events and dangers share one narrow strip under the numbers, clear of the route ahead
 	var th := Threat.new()
@@ -789,8 +857,18 @@ func _hud() -> void:
 	v.add_child(th)
 	L.b1 = over("", 56, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 	L.b2 = over("", 36, Color(.90, .95, 1.), HORIZONTAL_ALIGNMENT_CENTER)
-	v.add_child(L.b1)
-	v.add_child(L.b2)
+	var bs := Strip.new()
+	bs.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	bs.add_theme_constant_override("margin_left", 90)
+	bs.add_theme_constant_override("margin_right", 90)
+	bs.add_theme_constant_override("margin_top", 10)
+	bs.add_theme_constant_override("margin_bottom", 18)
+	var sc := col(-10)
+	sc.add_child(L.b1)
+	sc.add_child(L.b2)
+	bs.add_child(sc)
+	L.strip = bs
+	v.add_child(bs)
 	v.add_child(gap())
 	L.pop = over("", 54, YEL, HORIZONTAL_ALIGNMENT_CENTER)
 	v.add_child(L.pop)
@@ -851,6 +929,7 @@ func hud_open(again := false) -> void:
 	if again:
 		return
 	shown = 0.
+	goal = maxf(100., float(Save.d.best))
 	for d in [-1, 1]:
 		L["steer%d" % d].visible = Save.d.buttons
 	tut = 0 if not Save.d.seen and not G.qa.has("bot") else -1
@@ -1010,7 +1089,11 @@ func tick(dt: float) -> void:
 	if not on.is_empty() or not L.pows.on.is_empty():
 		L.pows.on = on
 		L.pows.queue_redraw()
-	L.ducks.text = "%s ducks" % num(G.ducks)
+	L.ducks.text = num(G.ducks)
+	var pk: float = snappedf(G.dist / maxf(100., goal), .01)
+	if pk != L.plate.k:
+		L.plate.k = pk
+		L.plate.queue_redraw()
 	duck_t = move_toward(duck_t, 0., dt * 5.)
 	L.ducks.pivot_offset = L.ducks.size * Vector2(1., .5)
 	L.ducks.scale = Vector2.ONE * (1. + .16 * sin(duck_t * PI))
@@ -1045,7 +1128,11 @@ func tick(dt: float) -> void:
 	g.tm += dt
 	g.queue_redraw()
 	ban_t -= dt
-	var a := clampf(ban_t * 1.6, 0., 1.)
+	var a := clampf(ban_t * 3., 0., 1.)
+	var op := minf(smoothstep(0., .22, 1.9 - ban_t), smoothstep(0., .25, ban_t))
+	if op != L.strip.o:
+		L.strip.o = op
+		L.strip.queue_redraw()
 	L.b1.modulate.a = a
 	L.b2.modulate.a = a
 	pop_t -= dt

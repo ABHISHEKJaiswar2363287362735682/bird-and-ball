@@ -52,6 +52,7 @@ class Sec:
 	var dif := 0.
 	var sd := 0
 	var hgt := 1.2
+	var pre := {} ## the water this section takes over from
 	var ceil := 99.
 	var door := 99. ## height of the opening it is entered through
 	var opt := {}
@@ -208,6 +209,10 @@ func add(kind: String, L: int, dy: Callable, turn := 0., o := {}) -> Sec:
 	for u in L:
 		var t := (u + .5) / L
 		T.step(turn * PI * .5 * sin(PI * t) / L, dy.call(t) / L)
+	if not secs.is_empty():
+		var p := secs[-1]
+		if p.shape in ["flat", "river"] and q.shape in ["flat", "river"] and (p.g0 == INF or p.g1 < p.s1 - 6) and q.g0 > q.s0 + 2 and (p.flow != q.flow or absf(p.depth - q.depth) > .04 or absf(p.sky1 - q.sky0) > .05):
+			q.pre = {depth = p.depth, hw = minf(p.hw1, q.hw0), v = p.v, river = p.shape == "river", phw = p.hw1, ps0 = p.s0}
 	secs.append(q)
 	return q
 

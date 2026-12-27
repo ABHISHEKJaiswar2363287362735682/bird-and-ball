@@ -52,6 +52,7 @@ static func surface(c: WorldGen.Ctx) -> void:
 			var v := (q.v - sl * 16.) / 24.
 			var u := s - q.s0
 			var e := q.s1 - s
+			var dep: float = q.depth if q.pre.is_empty() else lerpf(q.pre.depth, q.depth, smoothstep(0., 9., u)) # waves and colour carry on from the water before
 			var sk := 1.
 			if q.dark > 0.:
 				sk = maxf(lerpf(q.sky0, q.sky1, u / (q.s1 - q.s0)), .9 * exp(-minf(u, e) / 6.)) if not q.zone == 1 else q.sky0
@@ -75,14 +76,41 @@ static func surface(c: WorldGen.Ctx) -> void:
 					var k := smoothstep(l[0] - 2., l[0] + 2., s) * smoothstep(l[1] + 2., l[1] - 2., s) * smoothstep(l[2] - .6, l[2] + .6, x) * smoothstep(l[3] + .6, l[3] - .6, x)
 					vv += l[4] / 24. * k
 					foam = maxf(foam, .42 * k)
-				c.f.vert(B, c.tr.pos(s, x, y + o), nn, F.basis.x, Color(q.depth * (smoothstep(hw + .5, hw * .7, absf(x)) if q.shape == "river" else 1.), clampf(vv, 0., 1.), foam, sk), Vector2(x, fmod(s, 4096.) if s < 4096. else s - 4096. * floorf(q.s0 / 4096.)))
+				c.f.vert(B, c.tr.pos(s, x, y + o), nn, F.basis.x, Color(dep * (smoothstep(hw + .5, hw * .7, absf(x)) if q.shape == "river" else 1.), clampf(vv, 0., 1.), foam, sk), Vector2(x, fmod(s, 4096.) if s < 4096. else s - 4096. * floorf(q.s0 / 4096.)))
 		for i in n:
 			for j in m:
 				var a := base + i * (m + 1) + j
 				var b := a + m + 1
 				B.ix.append_array([a, b, a + 1, a + 1, b, b + 1])
+	if not q.pre.is_empty():
+		_lead(c)
 	if q.g0 < INF:
 		curtain(c, q.g0, q.hw(q.g0), 14. if q.zone == 0 else (c.tr.y(q.g0) - c.tr.y(q.g1)) + 1.)
+
+## the new water creeps in over the last metres of the old one, so there is no line where two stretches meet
+static func _lead(c: WorldGen.Ctx) -> void:
+	var q := c.sec
+	const L := 7.
+	const N := 9
+	const M := 12
+	var B := c.f.buf("~" + q.flow + "+")
+	var base := B.v.size()
+	for i in N + 1:
+		var k := float(i) / N
+		var s := q.s0 - L * (1. - k)
+		var F := c.tr.frame(s, 0., 0.)
+		var sl := c.tr.y(s + .5) - c.tr.y(s - .5)
+		for j in M + 1:
+			var x: float = (float(j) / M * 2. - 1.) * q.pre.hw
+			var o := .015
+			if q.pre.river:
+				o += .10 * sin((s - q.pre.ps0) * .13 + x * .2) + maxf(0., absf(x) - q.pre.phw * .86) * .10
+			c.f.vert(B, c.tr.pos(s, x, c.tr.y(s) + o), (Vector3.UP + F.basis.z * sl).normalized(), F.basis.x, Color(q.pre.depth, clampf((lerpf(q.pre.v, q.v, k) - sl * 16.) / 24., 0., 1.), k, q.sky0 if q.dark > 0. else 1.), Vector2(x, fmod(s, 4096.) if s < 4096. else s - 4096. * floorf(q.s0 / 4096.)))
+	for i in N:
+		for j in M:
+			var a := base + i * (M + 1) + j
+			var b := a + M + 1
+			B.ix.append_array([a, b, a + 1, a + 1, b, b + 1])
 
 ## water pouring over an edge, thrown forward by its own speed
 static func curtain(c: WorldGen.Ctx, s: float, hw: float, drop: float, v := 5.) -> void:
