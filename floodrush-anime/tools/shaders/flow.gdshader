@@ -15,11 +15,12 @@ uniform float tile = 0.25; uniform vec3 bed_tint = vec3(1.0); uniform vec3 deep_
 uniform sampler2D scr : hint_screen_texture, repeat_disable, filter_linear_mipmap; uniform sampler2D dep : hint_depth_texture, repeat_disable, filter_nearest;
 #endif
 uniform vec3 lum = vec3(0.0); uniform float seam = 0.0; // 1: a strip laid over the end of the water before it, COLOR.b fades it in with a ragged edge
+uniform float touch = 1.0; // 0: the great wave rolling over the sea: no ripple of its own, no contact foam with the sea right under it
 varying float vd; varying vec3 wp; varying float wh;
 global uniform float tide; // the game's own clock: what floats and what is drawn always agree, also after a pause
 float wave(vec2 p, float t){ return 0.17*sin(p.y*0.55-t*3.1+p.x*0.2)+0.10*sin(p.y*0.9+p.x*0.7-t*4.3)+0.07*sin(p.x*1.1-p.y*0.3+t*2.2); }
 void vertex(){
-	vd = COLOR.r; wh = 0.0; float a = smoothstep(0.25,0.8,vd)*(1.0-ice);
+	vd = COLOR.r; wh = 0.0; float a = smoothstep(0.25,0.8,vd)*(1.0-ice)*touch;
 	if(a>0.0){ float t = tide; vec2 p = UV; float h = wave(p,t); VERTEX.y += h*a; wh = h*a;
 		float hx = wave(p+vec2(0.3,0.0),t)-h, hy = wave(p+vec2(0.0,0.3),t)-h; NORMAL = normalize(NORMAL-(TANGENT*hx+BINORMAL*hy)*a*3.3); }
 	wp = (MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;
@@ -53,7 +54,7 @@ void fragment(){
 	// foam: moving lace with a hard edge, a pale inner tone, thin caustic lines where it is calm
 	float web = mix(texture(foam_t,(UV+o0)*vec2(0.40,0.21)).r,texture(foam_t,(UV+o1)*vec2(0.40,0.21)).r,w); float fb = texture(foam_t,(UV+o0*0.5)*0.11+0.2).g; float fo = froth;
 #if Q > 0
-	if(dist<45.0){ vec3 up = (VIEW_MATRIX*vec4(0.0,1.0,0.0,0.0)).xyz; float c = 0.0; float rd = 0.40*(0.7+0.6*web);
+	if(dist<45.0&&touch>0.5){ vec3 up = (VIEW_MATRIX*vec4(0.0,1.0,0.0,0.0)).xyz; float c = 0.0; float rd = 0.40*(0.7+0.6*web);
 		for(int i=0;i<4;i++){ float an = float(i)*1.5708+0.6; vec3 q = VERTEX+(VIEW_MATRIX*vec4(cos(an)*rd,0.0,sin(an)*rd,0.0)).xyz+up*0.16; vec4 cl = PROJECTION_MATRIX*vec4(q,1.0); vec2 u = cl.xy/cl.w*0.5+0.5; float dz = zat(u,INV_PROJECTION_MATRIX)-q.z; c += step(0.07,dz)*step(dz,1.6); }
 		fo = max(fo,min(max(c-1.0,0.0)*0.5,0.95)*smoothstep(45.0,30.0,dist)*smoothstep(3.0,5.5,dist)); }
 #endif

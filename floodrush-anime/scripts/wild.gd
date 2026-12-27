@@ -960,7 +960,7 @@ func _make_wave() -> void:
 	wave_h = 0.
 	if wave_m == null:
 		var g := Geo.new()
-		var B := g.buf("~tide")
+		var B := g.buf("~tide*")
 		var R := 44
 		var C := 30
 		for i in R + 1:

@@ -13,6 +13,97 @@ static func build(c: WorldGen.Ctx) -> void:
 			ZoneWild.build(c)
 	if c.sec.zone > 0:
 		Scenery.dress(c)
+	extras(c)
+
+## now and then an open stretch gets one more thing to read: a gate that swings from side to side, or a footbridge that gives way.
+## Own random numbers, so every route that was there before stays as it was; both ask Guard for room and give up without it.
+static func extras(c: WorldGen.Ctx) -> void:
+	var q := c.sec
+	if q.zone not in [0, 2, 4, 5, 6, 8, 11] or q.shape not in ["flat", "river"] or q.ceil < 50. or q.dark > .1 or q.g0 < INF or q.opt.get("sea", false) or q.s1 - q.s0 < 40 or q.s0 < 150.:
+		return
+	var r := Scenery.rng(q, 5150)
+	if r.randf() > lerpf(.34, .60, q.dif):
+		return
+	var bridge := r.randf() < .5
+	for i in 6:
+		var s := lerpf(q.s0 + 14., q.s1 - 8., r.randf())
+		if (falling_bridge(c, s, r) if bridge else swing_gate(c, s, r)):
+			return
+
+## two lattice doors with an opening between them that drifts to and fro; the middle of it is open at any moment
+static func swing_gate(c: WorldGen.Ctx, s: float, r: RandomNumberGenerator) -> bool:
+	var hw := c.sec.hw(s)
+	const W := 3.
+	const GAP := 5.4
+	const AMP := 1.45
+	if hw < W + GAP * .5 + .4:
+		return false
+	for o: Array in c.sec.over:
+		if s > o[0] - 5. and s < o[1] + 5.:
+			return false
+	var room := maxf(0., hw - GAP * .5 - AMP - .3)
+	var x := clampf(r.randf_range(-1., 1.) * 3.4, -room, room)
+	var spots := []
+	for e in [-1., 1.]:
+		var xx: float = x + e * (GAP + W) * .5
+		if is_nan(Guard.fit(c, s, xx, .35, W * .5, WorldGen.SOLID, 1.9, 0., AMP).x):
+			return false
+		spots.append(xx)
+	var f := r.randf_range(.8, 1.15)
+	for i in 2:
+		var e := -1. if i == 0 else 1.
+		var b := c.solid(s - .35, s + .35, spots[i] - W * .5, spots[i] + W * .5, 1.9, 1.9)
+		b.amp = AMP
+		b.frq = f
+		var g := Geo.new()
+		for y in [.12, 1.02, 1.78]:
+			g.box("verm", Kit.O(0, y, 0), Vector3(W, .16, .16), Color.WHITE, .9, "", 63)
+		for k in 7:
+			g.box("dark" if k % 6 else "verm", Kit.O((k / 6. - .5) * (W - .16), -.7, 0), Vector3(.16 if k % 6 == 0 else .09, 2.7, .12), Color.WHITE if k % 6 == 0 else Japan.lin(Japan.INK), .9, "", 63)
+		g.box("paint", Kit.O(-e * (W * .5 - .10), .2, .02), Vector3(.24, 1.66, .24), Kit.YEL, 1., "", 63) # bright edge toward the way through
+		Japan.lantern(g, Kit.O(-e * (W * .5 - .10), 2.42, 0), .24, false)
+		c.dyn.append([b, g, c.at(s, spots[i])])
+	ducks(c, s - 5., x, 4)
+	return true
+
+## footbridge with a rotten middle: it drops into the current well ahead of the rider and leaves a way round on both sides
+static func falling_bridge(c: WorldGen.Ctx, s: float, r: RandomNumberGenerator) -> bool:
+	var hw := c.sec.hw(s)
+	const H := 7.
+	const W := 3.8
+	if hw < W * .5 + 3.2 or not c.sec.over.all(func(o: Array) -> bool: return s < o[0] - 7. or s > o[1] + 7.):
+		return false
+	var at := Guard.fit(c, s, r.randf_range(-.3, .3) * hw, 1.4, W * .5, WorldGen.SOLID, .95, 2.)
+	if is_nan(at.x):
+		return false
+	s = at.x
+	var x := at.y
+	var end := hw + .6
+	for e in [-1., 1.]:
+		var a: float = x + e * (W * .5 + .1)
+		var L := absf(e * end - a)
+		_deck(c.o, c.at(s, (a + e * end) * .5, H), L, e)
+		c.o.box("stone", c.at(s, e * (end + .7), -6.), Vector3(1.6, H + 6.3, 3.6), Color.WHITE)
+	var g := Geo.new()
+	_deck(g, Kit.O(0, .35, 0), W, 0.)
+	faller(c, g, s, x, 1.4, W * .5, .95, H - .35)
+	c.sec.over.append([s - 1.8, s + 1.8, H - .6])
+	ducks(c, s - 4., x + (W * .5 + 1.5) * (1. if x < 0. else -1.), 4)
+	return true
+
+## a straight length of red footbridge; `torn` names the side where the boards end in splinters (0: both)
+static func _deck(g: Geo, T: Transform3D, w: float, torn: float) -> void:
+	var n := maxi(3, int(w / .42))
+	for i in n:
+		var u := (i + .5) / n - .5
+		var rag := (absf(sin(i * 7.3)) * .5) if (torn == 0. and (i < 2 or i > n - 3)) or (torn > 0. and i < 2) or (torn < 0. and i > n - 3) else 0.
+		g.box("planks", T * Kit.O(u * w, 0, rag * .6), Vector3(w / n - .04, .14, 2.9 - rag * 1.6), Color.WHITE, .7, "", 63)
+	for z in [1.4, -1.4]:
+		g.box("verm", T * Kit.O(0, -.34, z), Vector3(w, .34, .2), Color.WHITE, .9, "", 63)
+		for y in [.55, .95]:
+			g.box("verm", T * Kit.O(0, y, z), Vector3(w, .09, .09), Color.WHITE, .9, "", 63)
+		for i in maxi(2, int(w / 1.3)) + 1:
+			g.box("verm", T * Kit.O((float(i) / maxi(2, int(w / 1.3)) - .5) * (w - .14), .1, z), Vector3(.13, .98, .13), Color.WHITE, .9, "", 63)
 
 ## the running surface itself
 static func surface(c: WorldGen.Ctx) -> void:
