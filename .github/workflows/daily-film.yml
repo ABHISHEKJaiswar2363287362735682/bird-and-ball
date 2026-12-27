@@ -4,7 +4,7 @@ name: Daily gameplay film
 # Needs the repository secret COMPOSIO_API_KEY. To stop it: Actions > Daily gameplay film > ... > Disable workflow.
 on:
   schedule:
-    - cron: '23 6 * * *' # 11:53 in India. Filming takes about two hours; YouTube's daily limit starts anew at 13:30 in India
+    - cron: '7 5 * * *' # 10:37 in India. Filming takes two to four hours; the film is posted after 13:35 in India, when YouTube's daily limit has started anew
   workflow_dispatch:
     inputs:
       post:
@@ -31,7 +31,7 @@ concurrency:
 jobs:
   film:
     runs-on: ubuntu-24.04
-    timeout-minutes: 330
+    timeout-minutes: 355
     env:
       GH_TOKEN: ${{ github.token }}
       PRIVACY: ${{ inputs.privacy || 'public' }}
@@ -84,6 +84,10 @@ jobs:
           R="-R $GITHUB_REPOSITORY"
           gh release view daily-film $R >/dev/null 2>&1 || gh release create daily-film $R --prerelease --target "$GITHUB_SHA" -t "Daily gameplay film" -n "Films posted by the daily workflow."
           gh release upload daily-film $R --clobber "$RUNNER_TEMP/film/video.mp4"
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            W=$(( $(date -u -d 08:05 +%s) - $(date -u +%s) ))
+            if [ "$W" -gt 0 ]; then echo "waiting $W s for the new daily limit"; sleep "$W"; fi
+          fi
           python3 -u floodrush-anime/tools/film/post.py "$RUNNER_TEMP/film/info.json" "https://github.com/$GITHUB_REPOSITORY/releases/download/daily-film/video.mp4" | tee post.txt
           grep ^POSTED post.txt >> "$GITHUB_STEP_SUMMARY"
           if [ "$PRIVACY" = public ]; then

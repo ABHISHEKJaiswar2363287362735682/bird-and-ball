@@ -75,7 +75,7 @@ def main():
             c = re.search(r'"channelTitle": "([^"]*)"', t)
             print("POSTED https://youtu.be/%s on %s" % (m.group(1), c.group(1) if c else "the connected channel"))
             return
-        if not re.search(r"quotaExceeded|uploadLimitExceeded|exceeded your", t):
+        if not re.search(r"quotaExceeded|uploadLimitExceeded|exceeded your|Quota exceeded for|RESOURCE_EXHAUSTED", t):
             sys.exit("FAILED: " + t[:1200])
         print("YouTube's daily limit at Composio is used up, next try in 30 minutes", flush=True)
         if turn < 6:
