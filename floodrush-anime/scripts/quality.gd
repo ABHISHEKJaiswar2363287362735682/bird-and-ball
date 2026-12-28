@@ -25,6 +25,12 @@ const EASY := 6 ## seconds that are enough when a picture takes less than SPARE
 const SPARE := [8., 4., 11., 0.] ## ms per level, of the 16.7 there are at 60 a second. Measured without a graphics card, a level up costs 1.7, 4.3 and 1.25 times as much
 const COOL := 45. ## seconds a phone has to stay cool before the level heat took away comes back
 const AGAIN := 10 ## rides before a level that was too much is tried once more
+var half := false ## an even 30 pictures a second, where even the lightest picture is too much for 60
+var hard := 0 ## seconds in a row in which nothing was left to lower
+var fresh := false ## the first picture after a start begins as sharp as the last one ended
+var gpu_ms := 0. ## graphics chip and game, ms per picture; 0 where it cannot be measured
+var cpu_ms := 0.
+var worst := 0. ## the longest picture of this ride in ms
 var steady := 0
 var trial := 0 ## seconds left in which a level just raised has to prove itself
 var easy := 0
@@ -72,6 +78,9 @@ func pick(q: int) -> void:
 	trial = 0
 	strain = 0
 	before_heat = -1
+	hard = 0
+	fresh = auto
+	half = auto and int(Save.d.runs) < int(Save.d.half_run) + AGAIN
 	if auto:
 		level = detect() if int(Save.d.learned) < 0 else mini(int(Save.d.learned), most())
 
@@ -203,7 +212,9 @@ func _start(win: Vector2i) -> void:
 	start3d = s
 	top = minf(FULL[level], s * 1.25)
 	floor3d = maxf(.36, s * .72)
-	_scale(s)
+	var f: Array = Save.d.fit
+	_scale(clampf(float(f[1]), floor3d, s) if fresh and auto and f.size() == 2 and int(f[0]) == level else s)
+	fresh = false
 
 func apply(W: WorldGen, A: SkyLight) -> void:
 	world = W
@@ -243,11 +254,13 @@ func _resized() -> void:
 
 func _scale(s: float) -> void:
 	scale3d = s
+	if auto:
+		Save.d.fit = [level, s]
 	get_viewport().scaling_3d_scale = s
 
 ## 60 by default; phones with a faster panel can follow it
 func fps() -> void:
-	Engine.max_fps = 0 if Save.d.fast else 60
+	Engine.max_fps = 0 if Save.d.fast else (30 if half and auto else 60)
 
 func _process(_dt: float) -> void:
 	if not (OS.has_feature("mobile") or force) or world == null or get_tree().paused:
@@ -262,11 +275,14 @@ func _process(_dt: float) -> void:
 		look = 0.
 	acc += dt
 	frames += 1
+	worst = maxf(worst, dt * 1000.)
 	if auto:
 		var v := get_viewport().get_viewport_rid()
 		var gpu := RenderingServer.viewport_get_measured_render_time_gpu(v)
 		var cpu := RenderingServer.viewport_get_measured_render_time_cpu(v) + RenderingServer.get_frame_setup_time_cpu() + Performance.get_monitor(Performance.TIME_PROCESS) * 1000.
-		work = lerpf(work, maxf(gpu, cpu), .1) if gpu > .01 else 0.
+		gpu_ms = lerpf(gpu_ms, gpu, .1) if gpu > .01 else 0.
+		cpu_ms = lerpf(cpu_ms, cpu, .1) if gpu > .01 else 0.
+		work = maxf(gpu_ms, cpu_ms)
 	if acc >= 1.:
 		judge(frames / acc)
 		acc = 0.
@@ -278,12 +294,13 @@ func judge(f: float) -> void:
 	if not auto:
 		strain = clampi(strain + (1 if f < 48. else -1), 0, 20)
 		return
-	if f < 54.:
+	var aim := 30. if half else 60.
+	if f < aim * .9:
 		low += 1
 		good = 0
 	else:
 		low = 0
-		good = good + 1 if f > 57. else 0
+		good = good + 1 if f > aim * .95 else 0
 	trial = maxi(trial - 1, 0)
 	# full speed at the full picture of this level: there may be room for more
 	if f <= 57. or scale3d < start3d - .005:
@@ -297,20 +314,43 @@ func judge(f: float) -> void:
 			Save.d.learned = level # held: the next start begins here
 			Save.save()
 	# far too slow counts at once, a little slow has to last
-	if low >= (1 if f < 44. else 2):
+	if low >= (1 if f < aim * .73 else 2):
 		low = 0
+		var g: float = fake.get("gpu", gpu_ms)
+		var c: float = fake.get("cpu", cpu_ms)
+		if level > 0 and g > 0. and c > 15. and c > g * 1.2: # the chip that draws is not what is slow: fewer pixels would not help, fewer things do
+			_lower()
+			return
 		if rose:
 			top = maxf(floor3d, scale3d - .04)
 			rose = false
 		if auto and trial > 0 and level > 0:
 			_lower()
 		elif scale3d > floor3d + .005:
-			_scale(maxf(floor3d, scale3d * clampf(sqrt(f / 60.), .78, .95)))
+			_scale(maxf(floor3d, scale3d * clampf(sqrt(f / aim), .78, .95)))
+			rest = 1. # new picture buffers cost a moment of their own
 		elif auto and level > 0:
 			_lower()
+		elif not half and not Save.d.fast: # nothing left to lower: an even 30 looks smoother than anything uneven above it
+			hard += 1
+			if hard >= 4 and f < 50.:
+				half = true
+				hard = 0
+				Save.d.half_run = int(Save.d.runs)
+				fps()
+				_scale(start3d)
+				rest = 1.
 	elif good >= 10 and scale3d < top - .005 and heat < 2:
 		_scale(minf(top, scale3d + .04))
 		rose = true
 		good = 0
 	elif good >= 5:
 		rose = false
+		hard = 0
+
+## what somebody looking for the reason of a slow picture needs to know, in one line
+func report() -> String:
+	var t := "%s, %d%% sharp, %d fps" % [RenderingServer.get_video_adapter_name(), roundi(scale3d * 100.), roundi(rate_now)]
+	if work > 0.:
+		t += ", graphics %.0f ms, game %.0f ms" % [gpu_ms, cpu_ms]
+	return t + ", longest %d ms" % roundi(worst)

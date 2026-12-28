@@ -1216,7 +1216,8 @@ func speed() -> void:
 	ok(n1 <= 6 and Perf.level == 1 and int(Save.d.learned) == 1, "still slow: a lower level after %d more seconds, remembered" % n1)
 	for i in 40:
 		Perf.judge(30.)
-	ok(Perf.level == 0 and Perf.scale3d >= .36 and Perf.scale3d <= Perf.floor3d + .01, "the lowest level is the end of it")
+	ok(Perf.level == 0 and Perf.half and Perf.scale3d >= .36, "the lowest level is the end of it, at an even 30")
+	Perf.half = false
 	# hovering at the edge must not swing up and down for ever
 	Perf.level = 1
 	Perf.apply(G.W, G.A)
@@ -1250,6 +1251,48 @@ func speed() -> void:
 	back[0].pressed.emit()
 	ok(Perf.auto and int(Save.d.quality) == -1 and not Perf.too_much(), "the button returns to Auto")
 	G.U.menu_open()
+	# too slow even for the lightest picture: an even 30 instead of anything uneven above it, and it stays at that
+	Save.d.fast = false
+	Save.d.runs = 3
+	Perf.level = 0
+	Perf.apply(G.W, G.A)
+	for i in 30:
+		if not Perf.half:
+			Perf.judge(38.)
+	ok(Perf.half and Engine.max_fps == 30, "38 on the lightest picture: an even 30")
+	var calm30: float = Perf.scale3d
+	for i in 60:
+		Perf.judge(30.)
+	ok(Perf.half and Perf.level == 0 and Perf.scale3d >= calm30, "30 of 30 counts as full speed")
+	Perf.pick(-1)
+	ok(Perf.half, "remembered at the next start")
+	Save.d.runs = 3 + Perf.AGAIN
+	Perf.pick(-1)
+	Perf.fps()
+	ok(not Perf.half and Engine.max_fps == 60, "and 60 is tried again some rides later")
+	Perf.level = 0
+	Perf.apply(G.W, G.A)
+	for i in 30:
+		Perf.judge(52.)
+	ok(not Perf.half, "52 is better than an even 30")
+	# the game itself is what is slow: fewer pixels would only blur the picture
+	Perf.fake = {gpu = 9., cpu = 24.}
+	Perf.level = 2
+	Perf.apply(G.W, G.A)
+	Perf.judge(40.)
+	ok(Perf.level == 1 and Perf.scale3d >= Perf.start3d - .001, "slow because of the number of things: a level down, not blurred")
+	Perf.fake = {}
+	# the next start begins as sharp as the last ride ended
+	Save.d.learned = 1
+	Perf.level = 1
+	Perf.apply(G.W, G.A)
+	Perf.judge(40.)
+	var found: float = Perf.scale3d
+	Perf.pick(-1)
+	Perf.apply(G.W, G.A)
+	ok(absf(Perf.scale3d - found) < .001 and found < Perf.start3d, "the next start begins with what was found (%.2f)" % Perf.scale3d)
+	ok(Perf.report().contains("fps"), "the line for reports: " + Perf.report())
+	Save.d.fit = []
 	# heat: down a step at a time, no climbing, back once cool, nothing remembered
 	Perf.auto = true
 	Perf.level = 3
