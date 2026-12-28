@@ -82,6 +82,8 @@ jobs:
         env:
           COMPOSIO_API_KEY: ${{ secrets.COMPOSIO_API_KEY }}
           YOUTUBE_ACCOUNT: youtube_belash-esox # Parallel Verse Anime
+          UPLOAD_POST_KEY: ${{ secrets.UPLOAD_POST_KEY }} # optional second way, see post.py
+          CHANNEL: Parallel Verse Anime
         run: |
           set -o pipefail
           R="-R $GITHUB_REPOSITORY"
