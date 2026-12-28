@@ -30,6 +30,8 @@ var hard := 0 ## seconds in a row in which nothing was left to lower
 var fresh := false ## the first picture after a start begins as sharp as the last one ended
 var gpu_ms := 0. ## graphics chip and game, ms per picture; 0 where it cannot be measured
 var cpu_ms := 0.
+var began := 0
+var script_ms := 0. ## what the game itself computes for one picture
 var worst := 0. ## the longest picture of this ride in ms
 var steady := 0
 var trial := 0 ## seconds left in which a level just raised has to prove itself
@@ -54,6 +56,11 @@ var sized := Vector2i.ZERO
 
 func _ready() -> void:
 	process_mode = PROCESS_MODE_ALWAYS
+	process_priority = -1000
+	var last := Last.new()
+	last.process_priority = 1000
+	last.process_mode = PROCESS_MODE_ALWAYS
+	add_child(last)
 	if OS.has_feature("android") and Engine.has_singleton("AndroidRuntime"):
 		var app: Object = Engine.get_singleton("AndroidRuntime").getApplicationContext()
 		if app:
@@ -232,6 +239,7 @@ func apply(W: WorldGen, A: SkyLight) -> void:
 	W.rich = level > 2
 	W.ahead = [170., 220., 300., 300.][level]
 	Mats.warm(level)
+	W.get_tree().call_group("fits", "fit")
 	# without Vulkan, light with a shadow is drawn in a second pass and added as screen colours, which comes out far too bright and costs every draw call again
 	var old := _old()
 	A.sun.shadow_enabled = level > 0 and not old
@@ -263,6 +271,7 @@ func fps() -> void:
 	Engine.max_fps = 0 if Save.d.fast else (30 if half and auto else 60)
 
 func _process(_dt: float) -> void:
+	began = Time.get_ticks_usec()
 	if not (OS.has_feature("mobile") or force) or world == null or get_tree().paused:
 		return
 	var dt := _dt / maxf(Engine.time_scale, .01)
@@ -279,7 +288,7 @@ func _process(_dt: float) -> void:
 	if auto:
 		var v := get_viewport().get_viewport_rid()
 		var gpu := RenderingServer.viewport_get_measured_render_time_gpu(v)
-		var cpu := RenderingServer.viewport_get_measured_render_time_cpu(v) + RenderingServer.get_frame_setup_time_cpu() + Performance.get_monitor(Performance.TIME_PROCESS) * 1000.
+		var cpu := RenderingServer.viewport_get_measured_render_time_cpu(v) + RenderingServer.get_frame_setup_time_cpu() + script_ms # not TIME_PROCESS: that one is the worst of a second and counts the waiting
 		gpu_ms = lerpf(gpu_ms, gpu, .1) if gpu > .01 else 0.
 		cpu_ms = lerpf(cpu_ms, cpu, .1) if gpu > .01 else 0.
 		work = maxf(gpu_ms, cpu_ms)
@@ -354,3 +363,8 @@ func report() -> String:
 	if work > 0.:
 		t += ", graphics %.0f ms, game %.0f ms" % [gpu_ms, cpu_ms]
 	return t + ", longest %d ms" % roundi(worst)
+
+## runs after everything else in a frame, as this node runs before
+class Last extends Node:
+	func _process(_dt: float) -> void:
+		Perf.script_ms = lerpf(Perf.script_ms, (Time.get_ticks_usec() - Perf.began) / 1000., .1)

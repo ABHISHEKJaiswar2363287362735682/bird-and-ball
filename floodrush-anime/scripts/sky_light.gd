@@ -28,6 +28,7 @@ static var texs := {}
 static var asked := {} ## being read in the background
 
 func _ready() -> void:
+	add_to_group("fits")
 	dome_m.shader = load("res://shaders/dome.gdshader")
 	var dm := SphereMesh.new()
 	dm.radius = 1.
@@ -143,6 +144,19 @@ func update(a: int, b: int, k: float, d: float, at: Vector3, dt: float) -> void:
 			far_y[i] = -40. - 70. * (1. - w)
 			far[i].position = Vector3(at.x, at.y + far_y[i], at.z)
 
+var few := false ## fewer mountains and houses on the horizon for the lowest level
+## the graphics level changed
+func fit() -> void:
+	if few == (Mats.level < 1):
+		return
+	few = not few
+	var had := not far.is_empty()
+	for i: int in far:
+		far[i].queue_free()
+	far.clear()
+	if had:
+		warm()
+
 func warm() -> void:
 	for i in NF:
 		if not far.has(i):
@@ -174,18 +188,20 @@ func _range(root: Node3D, n: String, f: Callable, rock: String, rc: Color, tc: C
 	var ix := PackedInt32Array()
 	const C := 256
 	var rows := []
+	var st := 2 if few else 1
 	for q in 33:
-		if q < 25 or q % 2 == 0:
+		if q % (2 * st) == 0 or q < 25 and q % st == 0:
 			rows.append(q)
 	for q: int in rows:
-		for i in C * 2 + 1:
+		for g in C * 2 / st + 1:
+			var i := g * st
 			var a := PI * i / C
 			var rad := 330. + 1000. * q / 32.
 			v.append(Vector3(sin(a) * rad, f.call(h[q * C + i % C], q / 32.), -cos(a) * rad))
 			u.append(Vector2(i / float(C), (q + .5) / 33.))
-	var w := C * 2 + 1
+	var w := C * 2 / st + 1
 	for q in rows.size() - 1:
-		for i in C * 2:
+		for i in C * 2 / st:
 			var a := q * w + i
 			ix.append_array([a, a + w, a + 1, a + 1, a + w, a + w + 1])
 	var A := []
@@ -218,7 +234,7 @@ func _town(root: Node3D, i: int) -> void:
 		var part := []
 		for q in CUT:
 			part.append([])
-		for q in 46:
+		for q in (18 if few else 46):
 			var a := r.randf() * TAU
 			var R := lerpf(130., 520., sqrt(r.randf()))
 			part[int(fposmod(a, TAU) / TAU * CUT) % CUT].append(Transform3D(Basis(Vector3.UP, r.randf() * TAU).scaled(Vector3(1.6, 1. + r.randf() * .5, 1.5)), Vector3(cos(a) * R, 14. + r.randf_range(0, 8.) + R * .012, sin(a) * R)))

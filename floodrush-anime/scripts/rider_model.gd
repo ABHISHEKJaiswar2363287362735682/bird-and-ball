@@ -8,25 +8,27 @@ var ring := MeshInstance3D.new()
 var pet := Node3D.new()
 var head := MeshInstance3D.new()
 var arms := []
+var named := {}
 var tail := MeshInstance3D.new()
 var t := 0.
 var lean := 0.
 var low := 1.
 
 func _ready() -> void:
+	add_to_group("fits")
 	add_child(body)
 	body.add_child(ring)
 	body.add_child(pet)
 
-static func ring_mesh(k: int) -> ArrayMesh:
+static func ring_mesh(k: int, few := false) -> ArrayMesh:
 	var g := Geo.new()
 	var R := .415
 	var r := .175
 	var A: Color = [Color(.010, .115, .62), Color(.72, .035, .02), Color(.92, .30, .01), Color(.62, .36, .17), Color(.018, .022, .05), Color(.85, .48, .06)][k]
 	var B: Color = [Color(.80, .84, .86), Color(.86, .86, .84), Color(.95, .70, .06), Color(.86, .22, .42), Color(.10, .55, .72), Color(.95, .78, .35)][k]
 	var bf := g.buf("vinyl")
-	var S := 72
-	var M := 40
+	var S := 40 if few else 72
+	var M := 20 if few else 40
 	for i in S + 1:
 		var a := TAU * i / S
 		var c := Vector3(cos(a), 0, sin(a))
@@ -54,7 +56,7 @@ static func ring_mesh(k: int) -> ArrayMesh:
 			var b := a + M + 1
 			bf.ix.append_array([a, b, a + 1, a + 1, b, b + 1])
 	# floor, rope grips and valve
-	g.lathe("vinyl", Kit.O(0, .05), [Vector2(.33, 0), Vector2(.2, -.02), Vector2(0, -.02)], 20, A.darkened(.35))
+	g.lathe("vinyl", Kit.O(0, .05), [Vector2(.33, 0), Vector2(.2, -.02), Vector2(0, -.02)], 12 if few else 20, A.darkened(.35))
 	for q in 4:
 		var a := PI * .25 + q * PI * .5
 		var P := []
@@ -62,9 +64,9 @@ static func ring_mesh(k: int) -> ArrayMesh:
 			var u := (i / 6. - .5) * .62
 			var c := Vector3(cos(a + u), 0, sin(a + u))
 			P.append(c * (R + r + .015 + .035 * cos(u * 5.)) + Vector3(0, r + .02, 0))
-		g.tube("plastic", P, .017, 8, Color(.85, .85, .82))
+		g.tube("plastic", P, .017, 4 if few else 8, Color(.85, .85, .82))
 		for e in [0, 6]:
-			g.ball("plastic", Transform3D(Basis().scaled(Vector3(.034, .030, .034)), P[e]), 10, 7, Color(.85, .85, .82))
+			g.ball("plastic", Transform3D(Basis().scaled(Vector3(.034, .030, .034)), P[e]), 6 if few else 10, 4 if few else 7, Color(.85, .85, .82))
 	g.lathe("plastic", Kit.O(R * .8, r * 1.72, R * .72), [Vector2(.03, 0), Vector2(.03, .03), Vector2(.018, .05), Vector2(0, .05)], 10, B)
 	if k == 3:
 		for q in 60:
@@ -73,11 +75,25 @@ static func ring_mesh(k: int) -> ArrayMesh:
 			var c := Vector3(cos(a), 0, sin(a))
 			var n := c * cos(b) + Vector3.UP * sin(b)
 			var o := c * R + n * r + Vector3(0, r, 0)
-			g.ball("plastic", Transform3D(Basis(Quaternion(Vector3.UP, n)) * Basis(Vector3.UP, a * 3.).scaled(Vector3(.008, .006, .022)), o), 6, 4, [Color(.9, .8, .1), Color(.1, .5, .8), Color(.9, .9, .9), Color(.2, .7, .25)][q % 4])
+			g.ball("plastic", Transform3D(Basis(Quaternion(Vector3.UP, n)) * Basis(Vector3.UP, a * 3.).scaled(Vector3(.008, .006, .022)), o), 4 if few else 6, 3 if few else 4, [Color(.9, .8, .1), Color(.1, .5, .8), Color(.9, .9, .9), Color(.2, .7, .25)][q % 4])
 	return g.commit()
 
+var who := [] ## rider and tube as last built
+var light := false ## the shapes of the lowest graphics level
+## the graphics level changed: other shapes, same pose
+func fit() -> void:
+	if who.is_empty() or light == (Mats.level < 1):
+		return
+	light = not light
+	ring.mesh = ring_mesh(who[1], light)
+	var R := sculpt(who[0], light)
+	for nm: String in named:
+		named[nm].mesh = R.parts[nm][1]
+
 func build(ch: int, tb: int) -> void:
-	ring.mesh = ring_mesh(tb)
+	who = [ch, tb]
+	light = Mats.level < 1
+	ring.mesh = ring_mesh(tb, light)
 	for i in ring.mesh.get_surface_count():
 		var m := ring.mesh.surface_get_material(i)
 		if m == Mats.of("vinyl"):
@@ -87,10 +103,11 @@ func build(ch: int, tb: int) -> void:
 	arms = []
 	head = MeshInstance3D.new()
 	tail = MeshInstance3D.new()
-	var R := sculpt(ch)
+	var R := sculpt(ch, light)
 	kid = {}
 	hangs = []
 	var at := {}
+	named = at
 	for nm: String in R.parts:
 		var e: Array = R.parts[nm]
 		var n := head if nm == "head" else (tail if nm == "tail" else MeshInstance3D.new())
@@ -114,9 +131,10 @@ func build(ch: int, tb: int) -> void:
 	pet.position = Vector3(0, .05, .05)
 
 static var sculpts := {}
-static func sculpt(ch: int) -> RiderMesh:
+static func sculpt(ch: int, few := false) -> RiderMesh:
+	ch += 10 if few else 0
 	if not sculpts.has(ch):
-		sculpts[ch] = load("res://assets/rider/rider%d.res" % ch)
+		sculpts[ch] = load("res://assets/rider/%s%d.res" % ["light" if few else "rider", ch % 10])
 	return sculpts[ch]
 
 const BIG := 1.18 ## drawn a little larger than it collides, so near misses feel fair

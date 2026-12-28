@@ -1293,6 +1293,23 @@ func speed() -> void:
 	ok(absf(Perf.scale3d - found) < .001 and found < Perf.start3d, "the next start begins with what was found (%.2f)" % Perf.scale3d)
 	ok(Perf.report().contains("fps"), "the line for reports: " + Perf.report())
 	Save.d.fit = []
+	# the lowest level draws light shapes, and every level change swaps them without a new pose
+	var tris := func() -> int:
+		var n := 0
+		for m in [G.M.ring] + G.M.named.values():
+			for i in m.mesh.get_surface_count():
+				n += m.mesh.surface_get_array_index_len(i) / 3
+		return n
+	Perf.level = 2
+	Perf.apply(G.W, G.A)
+	var full: int = tris.call()
+	Perf.level = 0
+	Perf.apply(G.W, G.A)
+	var few: int = tris.call()
+	ok(few * 4 < full and few > 1500 and G.A.few, "the rider has %d triangles, %d on the lowest level" % [full, few])
+	Perf.level = 1
+	Perf.apply(G.W, G.A)
+	ok(tris.call() == full and not G.A.few, "and all of them again above it")
 	# heat: down a step at a time, no climbing, back once cool, nothing remembered
 	Perf.auto = true
 	Perf.level = 3
