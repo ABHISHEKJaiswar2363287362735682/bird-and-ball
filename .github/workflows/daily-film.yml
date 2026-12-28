@@ -4,7 +4,10 @@ name: Daily gameplay film
 # Needs the repository secret COMPOSIO_API_KEY. To stop it: Actions > Daily gameplay film > ... > Disable workflow.
 on:
   schedule:
+    # GitHub sometimes drops a scheduled start. The later ones are spares: they stop at once when the day is posted already
     - cron: '7 5 * * *' # 10:37 in India. Filming takes two to four hours; the film is posted after 13:35 in India, when YouTube's daily limit has started anew
+    - cron: '41 6 * * *'
+    - cron: '19 8 * * *'
   workflow_dispatch:
     inputs:
       post:
