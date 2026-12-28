@@ -4,7 +4,7 @@ render_mode cull_back, depth_draw_always, specular_disabled, ambient_light_disab
 #include "res://shaders/toon.gdshaderinc"
 // Anime water: turquoise shallows into deep blue, bands of light that travel with the current, crisp foam lines, glints and the painted sky on top.
 // COLOR: r depth (0 film .. 1 deep), g current speed / 24 m/s, b foam, a visible sky (0 inside tunnels). UV = metres across, metres along.
-// Q 2: mirror images and contact foam. Q 1: shorter trace. Q 0: painted sky only.
+// Q -1: the lowest level, half the texture reads. Q 2: mirror images and contact foam. Q 1: shorter trace. Q 0: painted sky only.
 global uniform vec3 fog_col; global uniform float wind;
 uniform float grey = 0.0; uniform sampler2D bed_c : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D wn : repeat_enable, filter_linear_mipmap; uniform sampler2D foam_t : repeat_enable, filter_linear_mipmap;
@@ -40,7 +40,11 @@ void fragment(){
 	vec2 o0 = vec2(0.0,-v*(p0-0.5)*T), o1 = vec2(0.37,-v*(p1-0.5)*T+0.61);
 	vec2 sc = vec2(0.17,0.075);
 	vec2 r1 = mix(texture(wn,(UV+o0)*sc).rg,texture(wn,(UV+o1)*sc).rg,w)*2.0-1.0;
+#if Q < 0
+	vec2 r2 = vec2(-r1.y,r1.x)*0.8;
+#else
 	vec2 r2 = mix(texture(wn,(UV.yx+o0.yx)*sc.yx*3.1+0.3).gr,texture(wn,(UV.yx+o1.yx)*sc.yx*3.1+0.3).gr,w)*2.0-1.0;
+#endif
 	float far = smoothstep(18.0,120.0,dist); float amp = (0.10+0.12*min(COLOR.g*1.6,1.0)+froth*0.10)*(1.0-ice)*mix(1.0,0.35,far); vec2 rip = (r1*0.8+r2*0.35)*amp;
 	vec3 N = normalize(NORMAL+TANGENT*rip.x+BINORMAL*rip.y); vec3 V = VIEW; float nv = max(dot(N,V),0.0);
 	// bed under thin water
@@ -49,7 +53,12 @@ void fragment(){
 	vec3 body = mix(shallow_col*1.12+0.02,shallow_col,band(0.22,lay,0.10)); body = mix(body,mix(shallow_col,deep_col,0.55),band(0.46,lay,0.06)); body = mix(body,deep_col,band(0.72,lay,0.08));
 	body = mix(mix(bc,body,0.30),body,smoothstep(0.02,0.42,dp));
 	// bands of light and shade lying on the surface, drawn out along the current
-	float s0 = texture(foam_t,(UV+o0)*vec2(0.30,0.050)).g, s1 = texture(foam_t,(UV+o1)*vec2(0.30,0.050)).g; float st = mix(s0,s1,w)+r1.y*0.10+wh*0.45; float calm = mix(1.0,0.55,far);
+#if Q < 0
+	float sm = texture(foam_t,(UV-vec2(0.0,TIME*9.0))*vec2(0.30,0.050)).g;
+#else
+	float sm = mix(texture(foam_t,(UV+o0)*vec2(0.30,0.050)).g,texture(foam_t,(UV+o1)*vec2(0.30,0.050)).g,w);
+#endif
+	float st = sm+r1.y*0.10+wh*0.45; float calm = mix(1.0,0.55,far);
 	body *= mix(1.0,0.80,(1.0-band(0.40,st,0.025))*calm); body += (shallow_col*0.42+0.03)*band(0.60,st,0.02)*calm*(0.4+0.6*open);
 	// foam: moving lace with a hard edge, a pale inner tone, thin caustic lines where it is calm
 	float web = mix(texture(foam_t,(UV+o0)*vec2(0.40,0.21)).r,texture(foam_t,(UV+o1)*vec2(0.40,0.21)).r,w); float fb = texture(foam_t,(UV+o0*0.5)*0.11+0.2).g; float fo = froth;
@@ -58,7 +67,12 @@ void fragment(){
 		for(int i=0;i<4;i++){ float an = float(i)*1.5708+0.6; vec3 q = VERTEX+(VIEW_MATRIX*vec4(cos(an)*rd,0.0,sin(an)*rd,0.0)).xyz+up*0.16; vec4 cl = PROJECTION_MATRIX*vec4(q,1.0); vec2 u = cl.xy/cl.w*0.5+0.5; float dz = zat(u,INV_PROJECTION_MATRIX)-q.z; c += step(0.07,dz)*step(dz,1.6); }
 		fo = max(fo,min(max(c-1.0,0.0)*0.5,0.95)*smoothstep(45.0,30.0,dist)*smoothstep(3.0,5.5,dist)); }
 #endif
-	float cap = smoothstep(0.78,1.05,texture(foam_t,(UV+o0*0.4)*0.053).g*0.75+fb*0.45)*min(COLOR.g*1.2,1.0)*0.34*smoothstep(-0.05,0.16,wh+r1.y*0.08);
+#if Q < 0
+	float cb = fb*1.2;
+#else
+	float cb = texture(foam_t,(UV+o0*0.4)*0.053).g*0.75+fb*0.45;
+#endif
+	float cap = smoothstep(0.78,1.05,cb)*min(COLOR.g*1.2,1.0)*0.34*smoothstep(-0.05,0.16,wh+r1.y*0.08);
 	// foam lies in patches of uneven size with open water between, so the same streak never comes round again; close to the camera it turns thin and glassy
 #if Q > 0
 	float patch_ = texture(foam_t,(UV+o0*0.25)*vec2(0.043,0.017)+0.13).g*0.6+texture(foam_t,UV.yx*vec2(0.0071,0.021)+0.71).g*0.4;
@@ -89,5 +103,5 @@ void fragment(){
 	// the sun's own mirror image: a path of separate glints, never one white sheet
 	gl += band(0.985,dot(reflect(-sv,N),V)+(web-0.62)*0.16,0.010)*open*step(0.02,sun_e)*mix(0.35,0.75,smoothstep(4.0,14.0,dist));
 	ALBEDO = c*(1.0-F); NORMAL = normalize(NORMAL+vec3(0.0)); EMISSION = shade(c,open)*(1.0-F)+refl*F+vec3(1.0,0.98,0.90)*gl*(1.0-foam)*0.9;
-	EMISSION += lum*(foam*0.9+ln*2.0+band(0.60,st,0.02)*0.4)*smoothstep(0.2,0.6,dp); ALPHA = mix(1.0,smoothstep(0.0,0.45,COLOR.b*1.45-texture(foam_t,UV*vec2(0.21,0.15)).g*0.45),seam);
+	EMISSION += lum*(foam*0.9+ln*2.0+band(0.60,st,0.02)*0.4)*smoothstep(0.2,0.6,dp); ALPHA = seam>0.5?smoothstep(0.0,0.45,COLOR.b*1.45-texture(foam_t,UV*vec2(0.21,0.15)).g*0.45):1.0;
 }

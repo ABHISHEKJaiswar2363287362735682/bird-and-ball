@@ -231,6 +231,7 @@ func start() -> void:
 	else:
 		Perf.calm() # the seconds in the menu were a first look at what this phone can do
 	st = RUN
+	Perf.worst = 0.
 	P.run = true
 	P.vs = 11.
 	score = 0.

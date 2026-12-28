@@ -555,6 +555,8 @@ func settings() -> void:
 	if not _too_much(v):
 		var now := "" if Perf.rate_now < 1. else ", %d fps" % roundi(Perf.rate_now)
 		v.add_child(label("Auto chose %s for this phone%s" % [Perf.NAMES[Perf.level], now] if Perf.auto else "Auto picks what suits this phone", 30, Color(NAVY, .72), false, HORIZONTAL_ALIGNMENT_RIGHT))
+	if Perf.rate_now >= 1.:
+		_para(v, Perf.report(), 26, Color(NAVY, .6))
 	for q in [["Buttons", "buttons"], ["Camera shake", "shake"], ["Vibration", "haptic"], ["High refresh", "fast"]]:
 		_choice(v, q[0], ["Off", "On"], int(Save.d[q[1]]), func(i: int) -> void:
 			Save.d[q[1]] = i == 1
