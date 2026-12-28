@@ -1182,6 +1182,15 @@ func view(only: String, sd: int) -> void:
 ## Every encounter from start to finish: the marked spots hurt, moving out of them does not, rides start on a tap and end safely.
 ## Graphics chips get a level they can hold; a slow phone gets lighter pictures quickly, a fast one is left alone, a chosen level stays.
 func speed() -> void:
+	# effects that come and go must not make the engine compile their programs again: that froze the picture at every duck
+	FX.warm()
+	var spent := 0
+	for k in 20:
+		var t0 := Time.get_ticks_usec()
+		FX.burst(self, Vector3.ZERO, Color.GOLD, 10, 3.5, .16, true, .01, -5.)
+		spent += Time.get_ticks_usec() - t0
+		await get_tree().create_timer(.05).timeout
+	ok(spent / 20 < 1200, "a duck's sparkle takes %d us" % (spent / 20))
 	var before := Save.d.duplicate(true)
 	for q in [["Adreno (TM) 610", 8000, 0], ["Adreno (TM) 619", 8000, 0], ["Adreno (TM) 642L", 8000, 1], ["Adreno (TM) 660", 8000, 1], ["Adreno (TM) 710", 8000, 1], ["Adreno (TM) 740", 12000, 3], ["Adreno (TM) 730", 12000, 2], ["Adreno (TM) 740", 6000, 2], ["Adreno (TM) 810", 8000, 1], ["Adreno (TM) 830", 12000, 3],
 			["Mali-G52 MC2", 6000, 0], ["Mali-G57 MC2", 8000, 0], ["Mali-G57", 12000, 0], ["Mali-G68 MC4", 8000, 0], ["Mali-G76", 8000, 1], ["Mali-G610 MC4", 8000, 1], ["Mali-G615 MC2", 8000, 1], ["Mali-G715", 12000, 2], ["Immortalis-G720 MC12", 16000, 3], ["Mali-T880", 4000, 0],
