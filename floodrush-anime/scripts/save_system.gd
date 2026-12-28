@@ -18,10 +18,12 @@ func _init() -> void:
 						a.append(int(q))
 					d[k] = a
 				break
-	if d.rules < 2: # up to 1.5.1 Auto was misled by the phone's own frame pacing: what it learned then is wrong
-		d.rules = 2
+	if d.rules < 3: # up to 1.5.2 Auto was misled by the phone's own frame pacing and by a wrong measure of the game's work: what it learned then is wrong
+		d.rules = 3
 		d.learned = -1
 		d.cap = -1
+		d.fit = []
+		d.half_run = -99
 
 func save() -> void:
 	if "--qa" in OS.get_cmdline_user_args():
