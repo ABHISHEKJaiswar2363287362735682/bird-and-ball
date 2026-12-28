@@ -37,8 +37,8 @@ def rpc(method, params=None, note=False):
         sys.exit("FAILED: " + json.dumps(d["error"])[:400])
     return d["result"]
 
-def run(code):
-    """runs Python in the user's Composio workbench and gives back what it reported"""
+def run(code, safe=False):
+    """runs Python in the user's Composio workbench and gives back what it reported; safe: None instead of stopping when the answer is unclear"""
     r = rpc("tools/call", {"name": "COMPOSIO_REMOTE_WORKBENCH", "arguments": {"code_to_execute": code}})
     t = "".join(c.get("text", "") for c in r.get("content", []))
     try:
@@ -46,6 +46,9 @@ def run(code):
     except (ValueError, KeyError, TypeError):
         pass
     m = re.search(r"@@(.*?)@@", t, re.S)
+    if not m and safe:
+        print("unclear answer from Composio: %r" % t[-600:], flush=True)
+        return None
     if not m:
         sys.exit("FAILED: unclear answer from Composio, check the channel before trying again: " + t[-600:])
     return json.loads(bytes.fromhex(m.group(1)).decode())
@@ -61,9 +64,13 @@ def main():
         print("connection:", json.dumps(run("r,e=run_composio_tool('YOUTUBE_LIST_CHANNELS',{'mine':True,'part':'snippet'},account=%r)\nout=[r,e]" % ACC + TELL))[:900])
         return
     info, link = json.load(open(sys.argv[1])), sys.argv[2]
-    up = run("import subprocess,os\nsubprocess.run(['curl','-fsSL','-o','/tmp/film.mp4',%r],check=True)\nr,e=upload_local_file('/tmp/film.mp4')\nout=[os.path.getsize('/tmp/film.mp4'),(r or {}).get('s3key'),e]" % link + TELL)
-    if not up[1]:
-        sys.exit("FAILED: the film did not reach Composio: %s" % up[2])
+    for turn in range(4): # only copies the film to Composio, nothing is posted yet: safe to repeat
+        up = run("import subprocess,os\nsubprocess.run(['curl','-fsSL','-o','/tmp/film.mp4',%r],check=True)\nr,e=upload_local_file('/tmp/film.mp4')\nout=[os.path.getsize('/tmp/film.mp4'),(r or {}).get('s3key'),e]" % link + TELL, safe=True)
+        if up and up[1]:
+            break
+        time.sleep(45)
+    if not up or not up[1]:
+        sys.exit("FAILED: the film did not reach Composio, nothing was posted: %s" % (up and up[2]))
     print("film at Composio, %.1f MB" % (up[0] / 1e6), flush=True)
     a = dict(title=info["title"], description=info["description"], tags=info["tags"], categoryId="20", privacyStatus=os.environ.get("PRIVACY") or "public",
         videoFile=dict(name="flood-rush-day-%d.mp4" % info["day"], mimetype="video/mp4", s3key=up[1]))
