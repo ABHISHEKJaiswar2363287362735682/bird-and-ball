@@ -25,6 +25,7 @@ var far := {}
 var far_y := {}
 var last := []
 static var texs := {}
+static var asked := {} ## being read in the background
 
 func _ready() -> void:
 	dome_m.shader = load("res://shaders/dome.gdshader")
@@ -64,8 +65,16 @@ func _ready() -> void:
 
 static func tex(n: String) -> Texture2D:
 	if not texs.has(n):
-		texs[n] = load("res://assets/sky/%s.webp" % n)
+		var f := "res://assets/sky/%s.webp" % n
+		texs[n] = ResourceLoader.load_threaded_get(f) if asked.has(n) else load(f)
 	return texs[n]
+
+## the sky of the world ahead is read in the background, long before it is needed
+static func soon(z: int) -> void:
+	var n: String = Z[z].sky
+	if not texs.has(n) and not asked.has(n):
+		asked[n] = 1
+		ResourceLoader.load_threaded_request("res://assets/sky/%s.webp" % n)
 
 static func _turn(z: Dictionary) -> float:
 	return z.paint / 360. - atan2(z.dir.x, -z.dir.z) / TAU

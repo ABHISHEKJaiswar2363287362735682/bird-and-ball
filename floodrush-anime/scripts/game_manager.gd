@@ -46,6 +46,7 @@ func _ready() -> void:
 		qa[p[0]] = p[1] if p.size() > 1 else "1"
 	RenderingServer.global_shader_parameter_set("wind", 1.)
 	Mats.warm(Perf.level)
+	FX.warm()
 	W.lib = Kit.library(Perf.level < 2)
 	add_child(W)
 	add_child(A)
@@ -552,6 +553,7 @@ func _frame(dt: float) -> void:
 	elif st == DEAD:
 		dead_t += dt
 		P.h -= dt * .5
+	A.soon(zone_at(P.s + 200.))
 	var z := zone_at(P.s + 4.)
 	if z != zone:
 		zone_from = zone

@@ -1,6 +1,32 @@
 class_name FX extends RefCounted
 ## Particle and glow helpers shared by weather, creatures and the player.
 static var quad_mats := {}
+## The engine throws a compiled particle program away with the last material that uses it, and compiles it again for the next one:
+## that froze the picture for a moment at every single duck. One material of each kind is kept here for good.
+static var held := {}
+static var shaders: Array[Shader] = [] ## the same for the programs of things that come and go
+
+static func hold(kind: String, m: ParticleProcessMaterial) -> void:
+	if not held.has(kind):
+		held[kind] = m
+		m.get_rid() # compiles it now
+
+## compiles everything short-lived effects need while the game is still loading
+static func warm() -> void:
+	if not shaders.is_empty():
+		return
+	for n in ["fx", "creature", "flame", "front"]:
+		shaders.append(load("res://shaders/%s.gdshader" % n))
+	for q in [["plain", ParticleProcessMaterial.EMISSION_SHAPE_POINT, false, false], ["burst", ParticleProcessMaterial.EMISSION_SHAPE_SPHERE, true, true], ["stream", ParticleProcessMaterial.EMISSION_SHAPE_POINT, true, true], ["air", ParticleProcessMaterial.EMISSION_SHAPE_BOX, false, true]]:
+		var m := ParticleProcessMaterial.new()
+		m.emission_shape = q[1]
+		if q[2]:
+			m.scale_curve = curve(1., 1., 1.)
+		if q[3]:
+			m.color_ramp = ramp(Color.WHITE, Color.WHITE, Color.WHITE)
+		hold(q[0], m)
+	dot(true)
+	dot(false)
 
 static func dot(add := true) -> StandardMaterial3D:
 	if quad_mats.has(add):
