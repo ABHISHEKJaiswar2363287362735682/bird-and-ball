@@ -4,10 +4,11 @@ name: Daily gameplay film
 # Needs the repository secret COMPOSIO_API_KEY. To stop it: Actions > Daily gameplay film > ... > Disable workflow.
 on:
   schedule:
-    # GitHub sometimes drops a scheduled start. The later ones are spares: they stop at once when the day is posted already
-    - cron: '7 5 * * *' # 10:37 in India. Filming takes two to four hours; the film is posted after 13:35 in India, when YouTube's daily limit has started anew
-    - cron: '41 6 * * *'
-    - cron: '19 8 * * *'
+    # GitHub starts these about eight hours late, or drops one. The film must be ready at 08:05 UTC (13:35 in India), when YouTube's daily
+    # limit at Composio has started anew: a late start is just right, an early one waits. The later two are spares, they stop when the day is posted
+    - cron: '7 23 * * *' # 4:37 in India
+    - cron: '41 0 * * *'
+    - cron: '19 2 * * *'
   workflow_dispatch:
     inputs:
       post:
@@ -31,14 +32,18 @@ permissions:
 concurrency:
   group: daily-film
 
+env:
+  GH_TOKEN: ${{ github.token }}
+  PRIVACY: ${{ inputs.privacy || 'public' }}
+  POST: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.post) }}
+
 jobs:
   film:
     runs-on: ubuntu-24.04
     timeout-minutes: 355
-    env:
-      GH_TOKEN: ${{ github.token }}
-      PRIVACY: ${{ inputs.privacy || 'public' }}
-      POST: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.post) }}
+    outputs:
+      day: ${{ steps.day.outputs.day }}
+      go: ${{ env.POST == 'true' && steps.day.outputs.skip != 'true' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -47,7 +52,7 @@ jobs:
       - name: Which day, and was it posted already
         id: day
         run: |
-          D=$(( ( $(date -u +%s) - $(date -u -d 2026-12-27 +%s) ) / 86400 ))
+          D=$(( ( $(date -u +%s) + 10800 - $(date -u -d 2026-12-27 +%s) ) / 86400 )) # from 21:00 UTC on it is the film of the next day
           echo "day=$D" >> "$GITHUB_OUTPUT"
           gh release view daily-film -R "$GITHUB_REPOSITORY" --json body -q .body > log.txt 2>/dev/null || true
           if [ "$POST" = true ] && [ "$PRIVACY" = public ] && grep -q "^Day $D:" log.txt; then echo "Day $D is posted already"; echo "skip=true" >> "$GITHUB_OUTPUT"; fi
@@ -77,25 +82,50 @@ jobs:
             ${{ runner.temp }}/film/sheet.jpg
             ${{ runner.temp }}/film/info.json
 
+  wait: # a job may last six hours only, so the wait for the new daily limit has its own
+    needs: film
+    if: needs.film.outputs.go == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    steps:
+      - run: |
+          W=$(( $(date -u -d 2026-12-27T08:05Z +%s) + ${{ needs.film.outputs.day }} * 86400 - $(date -u +%s) ))
+          [ "$PRIVACY" = public ] || W=0
+          [ "$W" -lt 20700 ] || W=20700
+          if [ "$W" -gt 0 ]; then echo "waiting $W s for the new daily limit"; sleep "$W"; fi
+
+  post:
+    needs: [film, wait]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: floodrush-anime/tools/film
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: film
+          path: ${{ runner.temp }}/film
+
       - name: Post to YouTube
-        if: env.POST == 'true' && steps.day.outputs.skip != 'true'
         env:
           COMPOSIO_API_KEY: ${{ secrets.COMPOSIO_API_KEY }}
           YOUTUBE_ACCOUNT: youtube_belash-esox # Parallel Verse Anime
           UPLOAD_POST_KEY: ${{ secrets.UPLOAD_POST_KEY }} # optional second way, see post.py
           CHANNEL: Parallel Verse Anime
+          CHANNEL_ID: UCHEdF0oXzmoKg1U8puczSUQ
+          DAY: ${{ needs.film.outputs.day }}
         run: |
           set -o pipefail
           R="-R $GITHUB_REPOSITORY"
           gh release view daily-film $R >/dev/null 2>&1 || gh release create daily-film $R --prerelease --target "$GITHUB_SHA" -t "Daily gameplay film" -n "Films posted by the daily workflow."
           gh release upload daily-film $R --clobber "$RUNNER_TEMP/film/video.mp4"
-          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
-            W=$(( $(date -u -d 08:05 +%s) - $(date -u +%s) ))
-            if [ "$W" -gt 0 ]; then echo "waiting $W s for the new daily limit"; sleep "$W"; fi
-          fi
+          W=$(( $(date -u -d 2026-12-27T08:05Z +%s) + DAY * 86400 - $(date -u +%s) ))
+          if [ "$PRIVACY" = public ] && [ "$W" -gt 0 ]; then echo "waiting $W s more"; sleep "$W"; fi
           python3 -u floodrush-anime/tools/film/post.py "$RUNNER_TEMP/film/info.json" "https://github.com/$GITHUB_REPOSITORY/releases/download/daily-film/video.mp4" | tee post.txt
           grep ^POSTED post.txt >> "$GITHUB_STEP_SUMMARY"
           if [ "$PRIVACY" = public ]; then
-            { gh release view daily-film $R --json body -q .body; echo "Day ${{ steps.day.outputs.day }}: $(grep ^POSTED post.txt)"; } > notes.txt
+            { gh release view daily-film $R --json body -q .body; echo "Day $DAY: $(grep ^POSTED post.txt)"; } > notes.txt
             gh release edit daily-film $R -F notes.txt
           fi

@@ -7,8 +7,10 @@ UPLOAD_POST_KEY    optional: API key of upload-post.com, the second way when Com
 CHANNEL            name of the channel the second way must be connected to
 PRIVACY            public (default), unlisted or private
 --check only tests the key and the connection: nothing is posted.
-Only a refusal that names the daily YouTube limit is tried again. After any unclear answer it stops, so nothing is posted twice."""
-import json, os, re, sys, time, urllib.error, urllib.request
+CHANNEL_ID         id of that channel: its public list of new videos shows whether the film is online
+A refusal that names the daily YouTube limit is tried again. When Composio loses its own answer ("payload is too large"), the film is tried again
+only after the channel's public list has not shown it for 25 minutes. After any other unclear answer it stops, so nothing is posted twice."""
+import calendar, html, json, os, re, sys, time, urllib.error, urllib.request
 URL = "https://connect.composio.dev/mcp"
 KEY = os.environ.get("COMPOSIO_API_KEY", "").strip()
 ACC = os.environ.get("YOUTUBE_ACCOUNT", "")
@@ -23,6 +25,31 @@ def stop(why):
     if sent:
         sys.exit("FAILED: " + why)
     raise NotPosted(why)
+
+def online(title):
+    """link of a public film with this title from the last 20 hours, "" when the channel has none, None when the list cannot be read"""
+    try:
+        u = "https://www.youtube.com/feeds/videos.xml?channel_id=%s&t=%d" % (os.environ["CHANNEL_ID"], time.time())
+        t = urllib.request.urlopen(urllib.request.Request(u, headers={"user-agent": "daily-film/1.0"}), timeout=60).read().decode()
+    except (OSError, KeyError, ValueError):
+        return None
+    if "<feed" not in t:
+        return None
+    for e in t.split("<entry>")[1:]:
+        q = [re.search(x, e, re.S) for x in (r"<yt:videoId>(.*?)<", r"<title>(.*?)</title>", r"<published>([\dT:-]{19})")]
+        if all(q) and html.unescape(q[1].group(1)).strip() == title.strip() and time.time() - calendar.timegm(time.strptime(q[2].group(1), "%Y-%m-%dT%H:%M:%S")) < 72000:
+            return "https://youtu.be/" + q[0].group(1)
+    return ""
+
+def appeared(title):
+    """after a lost answer: looks for the film for 25 minutes; the last clear look counts"""
+    see = None
+    for turn in range(26):
+        see = online(title)
+        if see:
+            break
+        time.sleep(60)
+    return see
 
 def rpc(method, params=None, note=False):
     global sid
@@ -166,6 +193,11 @@ def composio():
         print("connection:", json.dumps(run("r,e=run_composio_tool('YOUTUBE_LIST_CHANNELS',{'mine':True,'part':'snippet'},account=%r)\nout=[r,e]" % ACC + TELL))[:900])
         return
     info, link = json.load(open(sys.argv[1])), sys.argv[2]
+    public = (os.environ.get("PRIVACY") or "public") == "public"
+    see = online(info["title"]) if public else ""
+    if see:
+        print("POSTED %s on %s, found online already" % (see, os.environ.get("CHANNEL")))
+        return
     for turn in range(4): # only copies the film to Composio, nothing is posted yet: safe to repeat
         up = run("import subprocess,os\nsubprocess.run(['curl','-fsSL','-o','/tmp/film.mp4',%r],check=True)\nr,e=upload_local_file('/tmp/film.mp4')\nout=[os.path.getsize('/tmp/film.mp4'),(r or {}).get('s3key'),e]" % link + TELL, safe=True)
         if up and up[1]:
@@ -174,25 +206,43 @@ def composio():
     if not up or not up[1]:
         stop("the film did not reach Composio: %s" % (up and up[2]))
     print("film at Composio, %.1f MB" % (up[0] / 1e6), flush=True)
-    a = dict(title=info["title"], description=info["description"], tags=info["tags"], categoryId="20", privacyStatus=os.environ.get("PRIVACY") or "public",
-        videoFile=dict(name="flood-rush-day-%d.mp4" % info["day"], mimetype="video/mp4", s3key=up[1]))
-    for turn in range(7):
+    a = dict(title=info["title"], description=info["description"], tags=info["tags"], categoryId="20", privacyStatus=os.environ.get("PRIVACY") or "public")
+    film = dict(name="flood-rush-day-%d.mp4" % info["day"], mimetype="video/mp4", s3key=up[1])
+    ways = [("YOUTUBE_MULTIPART_UPLOAD_VIDEO", "videoFile"), ("YOUTUBE_UPLOAD_VIDEO", "videoFilePath")] # two uploads Composio has, a lost answer changes to the other one
+    full = lost = 0
+    while True:
+        tool, field = ways[lost % 2]
         sent = True
-        r, e = run("import json\nr,e=run_composio_tool('YOUTUBE_MULTIPART_UPLOAD_VIDEO',json.loads(%r),account=%r)\nout=[r,e]" % (json.dumps(a), ACC) + TELL)
+        r, e = run("import json\nr,e=run_composio_tool(%r,json.loads(%r),account=%r)\nout=[r,e]" % (tool, json.dumps(dict(a, **{field: film})), ACC) + TELL)
         t = json.dumps([r, e])
         m = re.search(r'"(?:id|videoId|video_id)": "([\w-]{11})"', t)
         if m and not e:
             c = re.search(r'"channelTitle": "([^"]*)"', t)
             print("POSTED https://youtu.be/%s on %s" % (m.group(1), c.group(1) if c else "the connected channel"))
             return
+        if "PayloadTooLarge" in t and public:
+            print("Composio lost its answer (%s), looking for the film on the channel" % tool, flush=True)
+            see = appeared(info["title"])
+            if see:
+                print("POSTED %s on %s, found online" % (see, os.environ.get("CHANNEL")))
+                return
+            if see is None:
+                sys.exit("FAILED: Composio lost its answer and the channel's list cannot be read, check the channel before trying again")
+            sent = False
+            lost += 1
+            if lost == 4:
+                stop("Composio lost its answer four times and the film never appeared on the channel")
+            print("not on the channel after 25 minutes: next try", flush=True)
+            continue
         if not re.search(r"quotaExceeded|uploadLimitExceeded|exceeded your|Quota exceeded for|RESOURCE_EXHAUSTED", t):
             sys.exit("FAILED: " + t[:1200])
         sent = False # refused for certain
-        if turn == 1 and second(info, link, "YouTube's daily limit there is used up"):
+        full += 1
+        if full == 2 and second(info, link, "YouTube's daily limit there is used up"):
             return
+        if full == 7:
+            sys.exit("FAILED: YouTube's daily limit stayed used up for three hours; nothing was posted")
         print("YouTube's daily limit at Composio is used up, next try in 30 minutes", flush=True)
-        if turn < 6:
-            time.sleep(1800)
-    sys.exit("FAILED: YouTube's daily limit stayed used up for three hours; nothing was posted")
+        time.sleep(1800)
 
 main()
